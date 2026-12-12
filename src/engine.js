@@ -1,0 +1,112 @@
+import { searchPosition } from './uci.js';
+
+const BASE = (import.meta.env && import.meta.env.BASE_URL) || '/';
+// Pour un moteur plus fort : copie stockfish-19-single.js/.wasm (94 Mo) dans public/stockfish
+// et change ce nom de fichier.
+export const ENGINE_FILE = 'stockfish-19-lite-single.js';
+
+export class Engine {
+  // makeWorker : fonction qui renvoie un Worker Stockfish.
+  constructor(makeWorker, initTimeout = 20000) {
+    this.listeners = new Set();
+    this.queue = Promise.resolve();
+    this.dead = null;
+    this.worker = makeWorker();
+    this.worker.onmessage = (e) => {
+      const line = typeof e.data === 'string' ? e.data : String(e.data);
+      for (const l of [...this.listeners]) l(line);
+    };
+    // Fichier introuvable, bloqué (file://), etc. : on prévient tout de suite ceux qui attendent.
+    this.worker.onerror = (ev) => {
+      // Erreur gérée ici (on essaie la solution de repli) : ne pas la remonter à la page.
+      if (ev && ev.preventDefault) ev.preventDefault();
+      this.dead = new Error('Le moteur Stockfish n\'a pas pu démarrer' + (ev && ev.message ? ' : ' + ev.message : ''));
+      for (const l of [...this.listeners]) l(null);
+    };
+    this.ready = this._init(initTimeout);
+  }
+
+  subscribe(fn) {
+    this.listeners.add(fn);
+    return () => this.listeners.delete(fn);
+  }
+
+  send(cmd) {
+    this.worker.postMessage(cmd);
+  }
+
+  terminate() {
+    try {
+      this.worker.terminate();
+    } catch {}
+  }
+
+  _waitFor(pred, ms) {
+    return new Promise((resolve, reject) => {
+      if (this.dead) return reject(this.dead);
+      const timer = setTimeout(() => {
+        off();
+        reject(new Error('Stockfish ne répond pas (moteur bloqué ou introuvable)'));
+      }, ms);
+      const off = this.subscribe((line) => {
+        if (line === null) {
+          clearTimeout(timer);
+          off();
+          reject(this.dead);
+        } else if (pred(line)) {
+          clearTimeout(timer);
+          off();
+          resolve(line);
+        }
+      });
+    });
+  }
+
+  async _init(ms) {
+    const uciok = this._waitFor((l) => l === 'uciok', ms);
+    this.send('uci');
+    await uciok;
+    const ready = this._waitFor((l) => l === 'readyok', ms);
+    this.send('isready');
+    await ready;
+  }
+
+  // Évalue une position. Retourne { cp (du point de vue des Blancs), best (uci), pv, depth }.
+  evaluate(fen, depth = 14) {
+    const run = () => {
+      if (this.dead) return Promise.reject(this.dead);
+      return this.ready.then(() => searchPosition((c) => this.send(c), (f) => this.subscribe((l) => l !== null && f(l)), fen, depth));
+    };
+    const p = this.queue.then(run, run);
+    this.queue = p.catch(() => {});
+    return p;
+  }
+}
+
+// Démarre Stockfish avec plusieurs solutions de repli :
+//  1. le fichier du moteur servi avec la page (rapide), sauf si la page est ouverte en file://
+//  2. le moteur embarqué dans la page (marche partout, même en double-clic sur le fichier HTML)
+export async function startEngine(onStatus = () => {}) {
+  const attempts = [];
+  if (location.protocol !== 'file:') {
+    attempts.push(['fichier', async () => () => new Worker(`${BASE}stockfish/${ENGINE_FILE}`), 15000]);
+  }
+  attempts.push(['embarqué', async () => (await import('./engine-embedded.js')).makeEmbeddedWorker, 30000]);
+
+  let lastErr = null;
+  for (const [name, loadFactory, timeout] of attempts) {
+    onStatus('loading', name);
+    let engine = null;
+    try {
+      engine = new Engine(await loadFactory(), timeout);
+      await engine.ready;
+      onStatus('ready', name);
+      return engine;
+    } catch (e) {
+      lastErr = e;
+      if (engine) engine.terminate();
+    }
+  }
+  onStatus('error', lastErr && lastErr.message);
+  throw lastErr || new Error('Stockfish introuvable');
+}

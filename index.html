@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Analyse d'échecs</title>
+  </head>
+  <body>
+    <div id="app">
+      <header class="topbar">
+        <div class="brand">Analyse d'échecs</div>
+        <div class="topbar-actions">
+          <span id="engineStatus" class="engine-status loading" title="">Moteur : chargement...</span>
+          <div class="seg" id="viewSwitch">
+            <button data-view="2d" class="on">Plateau 2D</button>
+            <button data-view="3d">Plateau 3D</button>
+          </div>
+          <button id="flipBtn" title="Retourner l'échiquier (F)">Retourner</button>
+          <button id="aiToggle" title="Afficher ou masquer le chat IA (avancé)">IA</button>
+          <button id="importBtn" class="primary">Importer un PGN</button>
+        </div>
+      </header>
+      <div id="errorBanner" class="error-banner" hidden></div>
+      <div id="bootwarn" class="boot-warning">
+        Cette page ne s'est pas lancée. Si tu as ouvert <b>index.html</b> directement, le navigateur bloque les scripts :
+        ouvre plutôt <b>analyse-echecs.html</b> (double-clic), ou lance <b>npm run dev</b> et va sur l'adresse affichée.
+      </div>
+      <div class="progress" id="progress"><div id="progressFill"></div></div>
+      <main class="layout">
+        <section class="board-col">
+          <div class="players" id="playerTop"></div>
+          <div class="board-wrap">
+            <div class="evalbar" id="evalbar">
+              <div class="evalbar-fill" id="evalFill"></div>
+              <span id="evalText">0.0</span>
+            </div>
+            <div class="board-stack">
+              <div id="board2d" class="board-host"></div>
+              <div id="board3d" class="board-host hidden"></div>
+            </div>
+          </div>
+          <div class="players" id="playerBottom"></div>
+          <div class="navbar">
+            <button data-nav="start" title="Début (Origine)">&#171;</button>
+            <button data-nav="prev" title="Coup précédent (←)">&#8249;</button>
+            <button data-nav="next" title="Coup suivant (→)">&#8250;</button>
+            <button data-nav="end" title="Fin (Fin)">&#187;</button>
+            <label class="check"><input type="checkbox" id="showBest" checked /> Flèche du meilleur coup</label>
+            <label class="check"><input type="checkbox" id="playEngine" /> Stockfish répond à mes coups</label>
+          </div>
+          <div class="varbar hidden" id="varBar"></div>
+          <div class="hintline">Clique une pièce puis une case pour jouer un coup depuis cette position. Clic droit + glisser : flèche (Maj : rouge, Ctrl : bleue). Clic droit sur une case : cercle. Échap : tout effacer.</div>
+          <div class="graph" id="graph"></div>
+        </section>
+        <aside class="side">
+          <div class="card" id="moveInfo"></div>
+          <div class="card chat hidden" id="chat">
+            <div class="chat-head">
+              <h3>Discuter avec l'IA</h3>
+              <button id="llmSettingsBtn" title="Choisir le modèle d'IA">Réglages</button>
+            </div>
+            <div class="chat-log" id="chatLog"></div>
+            <div class="chat-quick">
+              <button id="explainBtn">Expliquer ce coup</button>
+              <button id="summaryBtn">Résumer la partie</button>
+              <label class="check"><input type="checkbox" id="autoExplain" /> Commenter les erreurs automatiquement</label>
+            </div>
+            <form class="chat-form" id="chatForm">
+              <input id="chatInput" type="text" placeholder="Pourquoi ce coup est mauvais ? Et si je jouais Nf3 ?" autocomplete="off" />
+              <button class="primary" id="chatSend" type="submit">Envoyer</button>
+            </form>
+            <div class="muted small">Les coups et les évaluations viennent de Stockfish : l'IA ne fait que les expliquer. Certains coups douteux sont signalés, mais l'IA peut quand même se tromper.</div>
+          </div>
+          <div class="card" id="summary"></div>
+          <div class="card moves" id="moves"></div>
+        </aside>
+      </main>
+
+      <dialog id="importDialog">
+        <h2>Importer une partie</h2>
+        <p class="muted">Colle un PGN (ou charge un fichier). Un fichier avec plusieurs parties est accepté : tu choisis laquelle analyser.</p>
+        <textarea id="pgnText" placeholder="[Event &quot;...&quot;]&#10;1. e4 e5 2. Nf3 ..."></textarea>
+        <div class="row">
+          <input type="file" id="pgnFile" accept=".pgn,.txt" />
+        </div>
+        <div class="row hidden" id="gameSelectRow">
+          <label>Partie à analyser</label>
+          <select id="gameSelect"></select>
+        </div>
+        <div class="row">
+          <label>Précision</label>
+          <select id="depthSelect">
+            <option value="12">Rapide (profondeur 12)</option>
+            <option value="16" selected>Normale (profondeur 16)</option>
+            <option value="20">Précise (profondeur 20)</option>
+            <option value="24">Très précise, lente (profondeur 24)</option>
+          </select>
+        </div>
+        <p class="error" id="importError"></p>
+        <div class="row end">
+          <button id="exampleBtn">Charger un exemple (Morphy, 1858)</button>
+          <button id="cancelBtn">Fermer</button>
+          <button id="analyzeBtn" class="primary">Analyser</button>
+        </div>
+      </dialog>
+
+      <dialog id="llmDialog">
+        <h2>Réglages de l'IA</h2>
+        <p class="muted">L'IA sert uniquement à expliquer les résultats de Stockfish. Choisis un modèle local gratuit ou un service avec clé API.</p>
+        <div class="row"><label class="lbl">Service</label><select id="llmPreset"></select></div>
+        <div class="row"><label class="lbl">Adresse</label><input id="llmUrl" type="text" spellcheck="false" /></div>
+        <div class="row"><label class="lbl">Modèle</label><input id="llmModel" type="text" spellcheck="false" /></div>
+        <div class="row" id="llmKeyRow"><label class="lbl">Clé API</label><input id="llmKey" type="password" autocomplete="off" /></div>
+        <p class="muted small" id="llmHelp"></p>
+        <p id="llmResult" class="muted"></p>
+        <p class="muted small">Les réglages (clé comprise) sont gardés uniquement dans ce navigateur et envoyés directement au service choisi.</p>
+        <div class="row end">
+          <button id="llmTest">Tester la connexion</button>
+          <button id="llmCancel">Fermer</button>
+          <button id="llmSave" class="primary">Enregistrer</button>
+        </div>
+      </dialog>
+    </div>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>
