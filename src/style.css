@@ -6,8 +6,8 @@
   --muted: #8c93a1;
   --accent: #7fb069;
   --line: #2f343e;
-  --light: #ead9b8;
-  --dark: #a5724c;
+  --light: #eeeed2;
+  --dark: #769656;
 }
 * { box-sizing: border-box; }
 [hidden], .hidden { display: none !important; }
@@ -60,13 +60,9 @@ button.primary:hover { filter: brightness(1.08); }
 .hl { position: absolute; left: 0; top: 0; width: 12.5%; height: 12.5%; background: rgba(245, 210, 75, 0.5); transition: transform 0.26s ease; }
 .piece {
   position: absolute; left: 0; top: 0; width: 12.5%; height: 12.5%;
-  display: flex; align-items: center; justify-content: center;
-  font-size: calc(var(--sq, 60px) * 0.88); line-height: 1;
-  font-family: "Segoe UI Symbol", "Noto Sans Symbols 2", "DejaVu Sans", sans-serif;
+  background-size: 100% 100%; background-repeat: no-repeat;
   transition: transform 0.26s ease, opacity 0.22s;
 }
-.piece.w { color: #fbfbfb; text-shadow: 0 0 1px #000, 0 0 2px #000, 0 1px 3px rgba(0, 0, 0, 0.55); }
-.piece.b { color: #1b1b1f; text-shadow: 0 0 1.5px rgba(255, 255, 255, 0.55); }
 .noanim .piece, .noanim .hl { transition: none !important; }
 .arrows { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 .badge2d { position: absolute; border-radius: 50%; color: #fff; font-weight: 800; display: flex; align-items: center; justify-content: center; border: 2px solid rgba(255, 255, 255, 0.9); pointer-events: none; }

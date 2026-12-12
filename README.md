@@ -83,7 +83,7 @@ La précision est la moyenne des précisions par coup (formule de Lichess). Les 
 
 ## Précision de l'analyse
 
-Le menu "Précision" règle la profondeur de recherche (16 par défaut). Les erreurs et gaffes sont revérifiées 4 niveaux plus profond (22 au maximum). Le moteur par défaut est la version légère de Stockfish 19 (1,7 Mo), très au-dessus d'un humain mais moins fort que la version complète. À basse profondeur, il arrive qu'il rate une combinaison de mat ; augmente la profondeur pour les parties importantes.
+Le menu "Précision" règle la profondeur de recherche (14 par défaut). Les erreurs et gaffes sont revérifiées 4 niveaux plus profond (22 au maximum). Le moteur par défaut est la version légère de Stockfish 19 (1,7 Mo), très au-dessus d'un humain mais moins fort que la version complète. À basse profondeur, il arrive qu'il rate une combinaison de mat ; augmente la profondeur pour les parties importantes.
 
 Pour utiliser la version complète (94 Mo, plus lente à charger) : copie `stockfish-19-single.js` et `stockfish-19-single.wasm` depuis `node_modules/stockfish/bin/` dans `public/stockfish/`, puis change `ENGINE_FILE` dans `src/engine.js`.
 
@@ -104,3 +104,7 @@ Pour utiliser la version complète (94 Mo, plus lente à charger) : copie `stock
 ## Pistes pour la suite
 
 Notes personnelles par ouverture (PGN avec commentaires), exercices tirés de tes propres erreurs, comparaison avec des parties de grands joueurs (API Opening Explorer de Lichess).
+
+## Crédits
+
+Pièces d'échecs "cburnett" de Colin M. L. Burnett (Wikimedia Commons), licence CC BY-SA 3.0, fou modifié (sans croix).

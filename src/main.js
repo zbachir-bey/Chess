@@ -29,7 +29,7 @@ const state = {
   view: '2d',
   flipped: false,
   showBest: true,
-  depth: 16,
+  depth: 14,
   runId: 0,
   sel: null, // { sq, targets } : pièce sélectionnée
   userArrows: [],
@@ -404,7 +404,7 @@ function renderMoveInfo() {
     const bl = playLine(L.fens[ply], ev.pv && ev.pv.length ? ev.pv : [ev.best], 6);
     if (bl.moves.length) {
       canContinue = true;
-      html += `<p class="cmt muted">Stockfish recommande ici : <b>${esc(bl.sans[0])}</b> (flèche verte).</p>`;
+      html += `<p class="cmt muted">Prochain coup conseillé (au ${L.fens[ply].split(' ')[1] === 'w' ? 'Blancs' : 'Noirs'}) : <b>${esc(bl.sans[0])}</b> (flèche verte).</p>`;
     }
   }
   html += '<div class="actions">';

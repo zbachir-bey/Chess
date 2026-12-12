@@ -1,4 +1,5 @@
 import { reconcile, parseFen } from './reconcile.js';
+import { PIECES } from './pieces.js';
 
 // Glyphes pleins pour les deux couleurs (le sélecteur ︎ évite le rendu emoji du pion).
 const GLYPH = {
@@ -46,7 +47,7 @@ export class Board2D {
       create: (sq, code) => {
         const el = document.createElement('div');
         el.className = 'piece ' + code[0];
-        el.textContent = GLYPH[code[1]];
+        el.style.backgroundImage = `url(${PIECES[code]})`;
         this.setT(el, sq);
         if (this.animate) el.style.opacity = '0';
         this.pieceLayer.append(el);
@@ -62,7 +63,7 @@ export class Board2D {
       },
       setCode: (e, code) => {
         e.obj.className = 'piece ' + code[0];
-        e.obj.textContent = GLYPH[code[1]];
+        e.obj.style.backgroundImage = `url(${PIECES[code]})`;
       },
     };
 

@@ -13,7 +13,9 @@ export const CLASSES = {
 };
 
 // Probabilité de gain (0-100) du point de vue des Blancs, à partir des centipions.
-export const winPct = (cp) => 50 + 50 * (2 / (1 + Math.exp(-0.00368208 * cp)) - 1);
+// Courbe un peu plus plate que celle de Lichess (0.00368) : plus proche des notes de Chess.com,
+// où un avantage de +2.5 ne vaut pas encore une partie gagnée.
+export const winPct = (cp) => 50 + 50 * (2 / (1 + Math.exp(-0.003 * cp)) - 1);
 
 export function fmtEval(cp) {
   if (Math.abs(cp) >= 9000) {
@@ -105,9 +107,27 @@ export function summarize(game) {
     s.acc.push(r.accuracy);
     s.counts[r.cls] = (s.counts[r.cls] || 0) + 1;
   });
-  const mean = (a) => (a.length ? a.reduce((x, y) => x + y, 0) / a.length : null);
+  // Précision globale façon Lichess : moyenne de la moyenne pondérée (les moments tendus comptent
+  // plus) et de la moyenne harmonique (une grosse erreur pèse lourd).
+  const wp = game.evals.map((e) => (e ? winPct(e.cp) : null));
+  const win = Math.max(2, Math.min(8, Math.floor(game.moves.length / 10)));
+  const acc = { w: [], b: [] };
+  game.moves.forEach((m, i) => {
+    const r = game.results[i];
+    if (!r) return;
+    const seg = wp.slice(i, i + win).filter((x) => x != null);
+    const mu = seg.reduce((a, b) => a + b, 0) / (seg.length || 1);
+    const sd = Math.sqrt(seg.reduce((a, b) => a + (b - mu) ** 2, 0) / (seg.length || 1));
+    acc[m.color].push([r.accuracy, Math.max(0.5, Math.min(12, sd))]);
+  });
+  const agg = (a) => {
+    if (!a.length) return null;
+    const wm = a.reduce((s, [x, w]) => s + x * w, 0) / a.reduce((s, [, w]) => s + w, 0);
+    const hm = a.length / a.reduce((s, [x]) => s + 1 / Math.max(x, 1), 0);
+    return (wm + hm) / 2;
+  };
   return {
-    w: { accuracy: mean(out.w.acc), counts: out.w.counts },
-    b: { accuracy: mean(out.b.acc), counts: out.b.counts },
+    w: { accuracy: agg(acc.w), counts: out.w.counts },
+    b: { accuracy: agg(acc.b), counts: out.b.counts },
   };
 }
