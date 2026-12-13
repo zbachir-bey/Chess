@@ -1,0 +1,55 @@
+import { PIECES } from './boards/pieces.js';
+
+// Chaque thème associe les couleurs de l'échiquier et celles des pièces qui vont avec.
+export const THEMES = {
+  ardoise: { name: 'Ardoise', light: '#dcd9d5', dark: '#7e7b78', wf: '#f6f5f3', ws: '#2b2a29', bf: '#55524f', bs: '#1d1c1b', bd: '#d8d4cf' },
+  foret: { name: 'Forêt', light: '#eeeed2', dark: '#769656', wf: '#ffffff', ws: '#1f2a1a', bf: '#363b33', bs: '#141812', bd: '#e6e8dc' },
+  bois: { name: 'Bois', light: '#f0d9b5', dark: '#b58863', wf: '#fffaf0', ws: '#3a2616', bf: '#4a3326', bs: '#20140c', bd: '#ecd9c0' },
+  ocean: { name: 'Océan', light: '#dee3e6', dark: '#8ca2ad', wf: '#ffffff', ws: '#1b2a36', bf: '#2f4558', bs: '#0f1a23', bd: '#dbe6ee' },
+  nuit: { name: 'Nuit', light: '#8e93a3', dark: '#454a5c', wf: '#eceef5', ws: '#12141c', bf: '#1b1d27', bs: '#0a0b10', bd: '#aab0c4' },
+  sable: { name: 'Sable doré', light: '#efe6d0', dark: '#c2a878', wf: '#fffdf6', ws: '#3b2f17', bf: '#3d3a33', bs: '#17140d', bd: '#e8dfc8' },
+};
+
+let current = 'ardoise';
+try {
+  const s = localStorage.getItem('chess-theme');
+  if (s && THEMES[s]) current = s;
+} catch {
+  /* stockage indisponible : thème par défaut */
+}
+
+const cache = new Map();
+const listeners = new Set();
+export const getThemeId = () => current;
+export const onThemeChange = (fn) => listeners.add(fn);
+
+// Adresse de l'image d'une pièce ("wk", "bp"...) aux couleurs du thème.
+export function pieceUrl(code) {
+  const key = current + code;
+  if (cache.has(key)) return cache.get(key);
+  const t = THEMES[current];
+  let svg = atob(PIECES[code].split(',')[1]);
+  if (code[0] === 'w') svg = svg.replace(/#fff/g, t.wf).replace(/#000/g, t.ws);
+  else {
+    svg = svg.replace(/fill="#000"/g, `fill="${t.bf}"`).replace(/#ececec/g, t.bd).replace(/#000/g, t.bs);
+    svg = svg.replace('<svg ', `<svg fill="${t.bf}" `); // les tracés sans couleur de remplissage (pion)
+  }
+  const url = 'data:image/svg+xml;base64,' + btoa(svg);
+  cache.set(key, url);
+  return url;
+}
+
+export function applyTheme(id) {
+  if (!THEMES[id]) return;
+  current = id;
+  const t = THEMES[id];
+  const r = document.documentElement.style;
+  r.setProperty('--light', t.light);
+  r.setProperty('--dark', t.dark);
+  try {
+    localStorage.setItem('chess-theme', id);
+  } catch {
+    /* ignoré */
+  }
+  listeners.forEach((fn) => fn());
+}

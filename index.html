@@ -2,18 +2,23 @@
 <html lang="fr">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <title>Analyse d'échecs</title>
   </head>
   <body>
     <div id="app">
       <header class="topbar">
-        <div class="brand">Analyse d'échecs</div>
+        <div class="brand">Échiquier</div>
+        <nav class="tabs" id="tabs">
+          <button data-tab="analyse" class="on">Analyse</button>
+          <button data-tab="notes">Notes</button>
+        </nav>
         <div class="topbar-actions">
           <span id="engineStatus" class="engine-status loading" title="">Moteur : chargement...</span>
+          <label class="themepick" title="Couleurs de l'échiquier et des pièces"><span>Thème</span><select id="themeSelect"></select></label>
           <div class="seg" id="viewSwitch">
-            <button data-view="2d" class="on">Plateau 2D</button>
-            <button data-view="3d">Plateau 3D</button>
+            <button data-view="2d" class="on">2D</button>
+            <button data-view="3d">3D</button>
           </div>
           <button id="flipBtn" title="Retourner l'échiquier (F)">Retourner</button>
           <button id="aiToggle" title="Afficher ou masquer le chat IA (avancé)">IA</button>
@@ -26,7 +31,8 @@
         ouvre plutôt <b>analyse-echecs.html</b> (double-clic), ou lance <b>npm run dev</b> et va sur l'adresse affichée.
       </div>
       <div class="progress" id="progress"><div id="progressFill"></div></div>
-      <main class="layout">
+
+      <main class="layout" id="tab-analyse">
         <section class="board-col">
           <div class="players" id="playerTop"></div>
           <div class="board-wrap">
@@ -40,17 +46,18 @@
             </div>
           </div>
           <div class="players" id="playerBottom"></div>
-          <div class="navbar">
-            <button data-nav="start" title="Début (Origine)">&#171;</button>
-            <button data-nav="prev" title="Coup précédent (←)">&#8249;</button>
-            <button data-nav="next" title="Coup suivant (→)">&#8250;</button>
-            <button data-nav="end" title="Fin (Fin)">&#187;</button>
+          <div class="navbar" id="navbar">
+            <button data-nav="start" title="Début (Origine)" aria-label="Début"><svg viewBox="0 0 24 24"><path d="M6 5v14M19 5l-9 7 9 7z"/></svg></button>
+            <button data-nav="prev" title="Coup précédent (←)" aria-label="Précédent"><svg viewBox="0 0 24 24"><path d="M16 5l-9 7 9 7z"/></svg></button>
+            <button data-nav="next" title="Coup suivant (→)" aria-label="Suivant"><svg viewBox="0 0 24 24"><path d="M8 5l9 7-9 7z"/></svg></button>
+            <button data-nav="end" title="Fin (Fin)" aria-label="Fin"><svg viewBox="0 0 24 24"><path d="M18 5v14M5 5l9 7-9 7z"/></svg></button>
+          </div>
+          <div class="toggles">
             <label class="check"><input type="checkbox" id="showBest" checked /> Flèche du meilleur coup</label>
+            <label class="check"><input type="checkbox" id="showCallout" checked /> Légendes</label>
             <label class="check"><input type="checkbox" id="playEngine" /> Stockfish répond à mes coups</label>
           </div>
           <div class="varbar hidden" id="varBar"></div>
-          <div class="hintline">Clique une pièce puis une case pour jouer un coup depuis cette position. Clic droit + glisser : flèche (Maj : rouge, Ctrl : bleue). Clic droit sur une case : cercle. Échap : tout effacer.</div>
-          <div class="graph" id="graph"></div>
         </section>
         <aside class="side">
           <div class="card" id="moveInfo"></div>
@@ -71,10 +78,79 @@
             </form>
             <div class="muted small">Les coups et les évaluations viennent de Stockfish : l'IA ne fait que les expliquer. Certains coups douteux sont signalés, mais l'IA peut quand même se tromper.</div>
           </div>
+          <div class="card graph-card"><div class="graph" id="graph"></div></div>
           <div class="card" id="summary"></div>
           <div class="card moves" id="moves"></div>
+          <p class="hintline">Clic sur une pièce puis une case : jouer un coup. Clic droit + glisser : flèche (Maj : rouge, Ctrl : bleue). Clic droit sur une case : cercle. Échap : tout effacer.</p>
         </aside>
       </main>
+
+      <main class="notes hidden" id="tab-notes">
+        <section id="notesHome" class="notes-home">
+          <div class="nh-head">
+            <div>
+              <h1>Mes notes</h1>
+              <p class="muted">Un échiquier par thème : ouverture, finale, plan de jeu. Écris ce que tu veux à chaque coup, ajoute des variantes, puis révise.</p>
+            </div>
+            <div class="nh-actions">
+              <button id="notesBackup" title="Télécharge toutes tes notes dans un fichier">Sauvegarder</button>
+              <button id="notesRestore" title="Recharge des notes depuis un fichier de sauvegarde">Restaurer</button>
+              <input type="file" id="notesFile" accept=".json" hidden />
+              <button id="notesNew" class="primary">Nouvelle note</button>
+            </div>
+          </div>
+          <div class="notes-grid" id="notesGrid"></div>
+          <p class="muted small">Tes notes sont gardées dans ce navigateur, sur cet appareil. Pense à les sauvegarder dans un fichier de temps en temps.</p>
+        </section>
+        <section id="notesEditor" class="notes-editor hidden">
+          <div class="ne-top">
+            <button id="neBack">&#8592; Mes notes</button>
+            <h2 id="neTitle"></h2>
+            <div class="ne-actions">
+              <button id="neRename">Renommer</button>
+              <button id="neExport">Exporter en PGN</button>
+              <button id="neDelete" class="danger">Supprimer</button>
+            </div>
+          </div>
+          <div class="layout ne-layout">
+            <section class="board-col">
+              <div class="board-wrap">
+                <div class="board-stack"><div id="noteBoard" class="board-host"></div></div>
+              </div>
+              <div class="navbar" id="neNav">
+                <button data-nn="start" aria-label="Début"><svg viewBox="0 0 24 24"><path d="M6 5v14M19 5l-9 7 9 7z"/></svg></button>
+                <button data-nn="prev" aria-label="Précédent"><svg viewBox="0 0 24 24"><path d="M16 5l-9 7 9 7z"/></svg></button>
+                <button data-nn="next" aria-label="Suivant"><svg viewBox="0 0 24 24"><path d="M8 5l9 7-9 7z"/></svg></button>
+                <button data-nn="end" aria-label="Fin"><svg viewBox="0 0 24 24"><path d="M18 5v14M5 5l9 7-9 7z"/></svg></button>
+              </div>
+              <div class="toggles">
+                <button id="neFlip">Retourner</button>
+                <button id="neTrain" class="primary">Réviser cette note</button>
+              </div>
+              <div class="train hidden" id="neTrainBar"></div>
+            </section>
+            <aside class="side">
+              <div class="card" id="neComment"></div>
+              <div class="card moves ne-moves" id="neMoves"></div>
+              <p class="hintline">Joue les coups sur l'échiquier. Si un coup existe déjà à cet endroit, tu le suis ; sinon il est ajouté comme variante.</p>
+            </aside>
+          </div>
+        </section>
+      </main>
+
+      <dialog id="noteDialog">
+        <h2>Nouvelle note</h2>
+        <p class="muted">Donne-lui un nom clair, par exemple « Défense française, variante Winawer ».</p>
+        <div class="row"><input id="noteName" type="text" placeholder="Nom de la note" maxlength="80" autocomplete="off" /></div>
+        <div class="row">
+          <label>Vu du côté des</label>
+          <select id="noteSide"><option value="w">Blancs</option><option value="b">Noirs</option></select>
+        </div>
+        <div class="row end">
+          <button id="noteCancel">Annuler</button>
+          <button id="noteCreate" class="primary">Créer</button>
+        </div>
+      </dialog>
 
       <dialog id="importDialog">
         <h2>Importer une partie</h2>

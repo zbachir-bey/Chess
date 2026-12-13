@@ -4,7 +4,9 @@ import { startEngine } from './engine.js';
 import { parsePgn, runAnalysis, splitPgn, pgnMeta } from './analysis.js';
 import { CLASSES, CLASS_ORDER, summarize, fmtEval, winPct } from './classify.js';
 import { Board2D } from './boards/board2d.js';
-import { autoComment, buildContext, allowedSans, findUnverifiedMoves, playLine, numberedSan } from './facts.js';
+import { applyTheme, getThemeId, THEMES } from './themes.js';
+import { initNotes } from './notes.js';
+import { moveFacts, autoComment, buildContext, allowedSans, findUnverifiedMoves, playLine, numberedSan } from './facts.js';
 import * as LLM from './llm.js';
 
 const EXAMPLE = `[Event "Opéra de Paris"]
@@ -29,6 +31,8 @@ const state = {
   view: '2d',
   flipped: false,
   showBest: true,
+  showCallout: true,
+  tab: 'analyse',
   depth: 14,
   runId: 0,
   sel: null, // { sq, targets } : pièce sélectionnée
@@ -82,9 +86,33 @@ function decorate(b) {
   arrows.push(...state.userArrows);
   b.setArrows(arrows, state.userCircles);
   b.setHints(state.sel ? state.sel.sq : null, state.sel ? state.sel.targets : []);
+  if (b.setCallout) b.setCallout(state.showCallout ? calloutFor(L, ply) : null);
 }
 
 const decorateAll = () => allBoards().forEach(decorate);
+
+// Légende courte reliée à la case d'arrivée, pour les coups qui méritent d'être soulignés.
+function calloutFor(L, ply) {
+  if (!L || ply < 1) return null;
+  const r = L.results[ply - 1];
+  if (!r || !['brilliant', 'excellent', 'mistake', 'blunder'].includes(r.cls)) return null;
+  const m = L.moves[ply - 1];
+  const f = moveFacts(L, ply);
+  let text;
+  if (r.cls === 'brilliant') text = 'Un sacrifice juste : la position reste excellente.';
+  else if (r.cls === 'excellent') text = `Presque le meilleur coup (${esc(r.bestSan || '')}).`;
+  else {
+    const parts = [];
+    if (f && f.mateAllowed != null) parts.push(`Permet un mat en ${f.mateAllowed}.`);
+    else if (f && f.mateMissed != null) parts.push(`Laisse passer un mat en ${f.mateMissed}.`);
+    else if (f && f.hang) parts.push(`${esc(f.hang.piece)} en prise${f.hang.undefended ? ', non protégé' : ''}.`);
+    else if (f && f.swing <= -2) parts.push(`Perd environ ${-f.swing} points de matériel.`);
+    else parts.push(`Perd ${r.loss.toFixed(0)} % de chances de gain.`);
+    if (r.bestSan) parts.push(`Mieux : ${esc(r.bestSan)}.`);
+    text = parts.join(' ');
+  }
+  return { sq: m.to, title: CLASSES[r.cls].label, text, color: CLASSES[r.cls].color };
+}
 
 async function setView(view) {
   if (view === '3d') await ensure3d();
@@ -361,7 +389,11 @@ function updateUI() {
   const cur = document.querySelector(`.mv[data-ply="${mp}"]`);
   if (cur) {
     cur.classList.add(L && L.isVariation ? 'branch' : 'on');
-    cur.scrollIntoView({ block: 'nearest' });
+    // On fait défiler seulement la liste (jamais la page), pour que l'écran ne bouge pas.
+    const box = $('#moves');
+    const top = cur.offsetTop - box.offsetTop;
+    if (top < box.scrollTop + 8) box.scrollTop = top - 8;
+    else if (top + cur.offsetHeight > box.scrollTop + box.clientHeight - 8) box.scrollTop = top + cur.offsetHeight - box.clientHeight + 8;
   }
 
   renderPlayers();
@@ -860,6 +892,10 @@ $('#showBest').onchange = (e) => {
   state.showBest = e.target.checked;
   decorateAll();
 };
+$('#showCallout').onchange = (e) => {
+  state.showCallout = e.target.checked;
+  decorateAll();
+};
 $('#playEngine').onchange = (e) => {
   state.playEngine = e.target.checked;
 };
@@ -885,6 +921,7 @@ $('#graph').onclick = (e) => {
   gotoMain(Math.round(((e.clientX - r.left) / r.width) * g.moves.length));
 };
 document.addEventListener('keydown', (e) => {
+  if (state.tab !== 'analyse') return;
   const t = e.target;
   const typing = /^(TEXTAREA|SELECT|INPUT)$/.test(t.tagName) && t.type !== 'checkbox';
   // Ctrl+F, Alt+← etc. restent des raccourcis du navigateur.
@@ -898,6 +935,25 @@ document.addEventListener('keydown', (e) => {
     decorateAll();
   } else if (e.key.toLowerCase() === 'f') flip();
 });
+
+/* ---------- Thème, onglets ---------- */
+const themeSel = $('#themeSelect');
+themeSel.innerHTML = Object.entries(THEMES).map(([k, t]) => `<option value="${k}">${t.name}</option>`).join('');
+themeSel.value = getThemeId();
+themeSel.onchange = () => applyTheme(themeSel.value);
+applyTheme(getThemeId());
+
+const notesApi = initNotes();
+$('#tabs').onclick = (e) => {
+  const b = e.target.closest('button[data-tab]');
+  if (!b) return;
+  state.tab = b.dataset.tab;
+  document.querySelectorAll('#tabs button').forEach((x) => x.classList.toggle('on', x === b));
+  $('#tab-analyse').classList.toggle('hidden', state.tab !== 'analyse');
+  $('#tab-notes').classList.toggle('hidden', state.tab !== 'notes');
+  document.querySelectorAll('#viewSwitch, #flipBtn, #aiToggle, #importBtn, #engineStatus').forEach((x) => x.classList.toggle('hidden', state.tab !== 'analyse'));
+  if (state.tab === 'notes') notesApi.show();
+};
 
 /* ---------- Démarrage ---------- */
 attachInput(boards['2d'], $('#board2d'));

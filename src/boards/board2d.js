@@ -1,5 +1,5 @@
 import { reconcile, parseFen } from './reconcile.js';
-import { PIECES } from './pieces.js';
+import { pieceUrl, onThemeChange } from '../themes.js';
 
 // Glyphes pleins pour les deux couleurs (le sélecteur ︎ évite le rendu emoji du pion).
 const GLYPH = {
@@ -18,7 +18,7 @@ export class Board2D {
     host.classList.add('b2d');
     host.innerHTML =
       '<div class="sq-layer"></div><div class="hl-layer"></div><div class="piece-layer"></div>' +
-      '<div class="hint-layer"></div><svg class="arrows" viewBox="0 0 800 800"></svg><div class="badge2d" hidden></div>';
+      '<div class="hint-layer"></div><svg class="arrows" viewBox="0 0 800 800"></svg><div class="badge2d" hidden></div><div class="callout" hidden></div>';
     this.sqLayer = host.querySelector('.sq-layer');
     this.hlLayer = host.querySelector('.hl-layer');
     this.pieceLayer = host.querySelector('.piece-layer');
@@ -26,6 +26,9 @@ export class Board2D {
     this.circles = [];
     this.svg = host.querySelector('svg');
     this.badgeEl = host.querySelector('.badge2d');
+    this.calloutEl = host.querySelector('.callout');
+    this.callout = null;
+    onThemeChange(() => this.refreshPieces());
 
     this.flipped = false;
     this.animate = false;
@@ -47,7 +50,7 @@ export class Board2D {
       create: (sq, code) => {
         const el = document.createElement('div');
         el.className = 'piece ' + code[0];
-        el.style.backgroundImage = `url(${PIECES[code]})`;
+        el.style.backgroundImage = `url(${pieceUrl(code)})`;
         this.setT(el, sq);
         if (this.animate) el.style.opacity = '0';
         this.pieceLayer.append(el);
@@ -63,7 +66,7 @@ export class Board2D {
       },
       setCode: (e, code) => {
         e.obj.className = 'piece ' + code[0];
-        e.obj.style.backgroundImage = `url(${PIECES[code]})`;
+        e.obj.style.backgroundImage = `url(${pieceUrl(code)})`;
       },
     };
 
@@ -119,6 +122,7 @@ export class Board2D {
     this.renderHighlight();
     this.renderArrows();
     this.renderBadge();
+    this.renderCallout();
   }
 
   setHighlight(move) {
@@ -223,6 +227,7 @@ export class Board2D {
       poly.setAttribute('opacity', '0.82');
       this.svg.append(poly);
     }
+    if (this.callout) this.renderCallout();
   }
 
   setBadge(b) {
@@ -245,6 +250,62 @@ export class Board2D {
     el.style.fontSize = size * 0.52 + 'px';
     el.style.left = (x + 1) * this.sq - size * 0.72 + 'px';
     el.style.top = y * this.sq - size * 0.28 + 'px';
+  }
+
+  refreshPieces() {
+    for (const e of this.map.values()) e.obj.style.backgroundImage = `url(${pieceUrl(e.code)})`;
+  }
+
+  // Légende reliée à une case par un trait : { sq, title, text, color } ou null.
+  setCallout(c) {
+    this.callout = c;
+    this.renderCallout();
+  }
+
+  renderCallout() {
+    const el = this.calloutEl;
+    const old = this.svg.querySelector('.callout-line');
+    if (old) old.remove();
+    const c = this.callout;
+    if (!c) {
+      el.hidden = true;
+      return;
+    }
+    const p = this.pos(c.sq);
+    const cx = (p.x + 0.5) * 100;
+    const cy = (p.y + 0.5) * 100;
+    // La bulle se place sur la moitié opposée, dans la bande haute ou basse de l'échiquier.
+    const top = cy > 400;
+    const left = cx > 400;
+    el.hidden = false;
+    el.style.setProperty('--c', c.color);
+    el.innerHTML = `<b>${c.title}</b><span>${c.text}</span>`;
+    el.style.left = left ? '3%' : 'auto';
+    el.style.right = left ? 'auto' : '3%';
+    el.style.top = top ? '3%' : 'auto';
+    el.style.bottom = top ? 'auto' : '3%';
+    const bx = left ? 0.03 * 800 + 90 : 800 - 0.03 * 800 - 90;
+    const by = top ? 0.03 * 800 + (el.offsetHeight / this.host.clientHeight) * 800 : 800 - 0.03 * 800 - (el.offsetHeight / this.host.clientHeight) * 800;
+    const g = document.createElementNS(SVGNS, 'g');
+    g.setAttribute('class', 'callout-line');
+    const ln = document.createElementNS(SVGNS, 'line');
+    ln.setAttribute('x1', bx);
+    ln.setAttribute('y1', by);
+    ln.setAttribute('x2', cx);
+    ln.setAttribute('y2', cy);
+    ln.setAttribute('stroke', c.color);
+    ln.setAttribute('stroke-width', 3);
+    ln.setAttribute('stroke-dasharray', '2 7');
+    ln.setAttribute('stroke-linecap', 'round');
+    const dot = document.createElementNS(SVGNS, 'circle');
+    dot.setAttribute('cx', cx);
+    dot.setAttribute('cy', cy);
+    dot.setAttribute('r', 9);
+    dot.setAttribute('fill', c.color);
+    dot.setAttribute('stroke', '#fff');
+    dot.setAttribute('stroke-width', 3);
+    g.append(ln, dot);
+    this.svg.append(g);
   }
 
   setActive() {}
