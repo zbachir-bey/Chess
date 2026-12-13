@@ -11,6 +11,7 @@ export class Engine {
     this.listeners = new Set();
     this.queue = Promise.resolve();
     this.dead = null;
+    this.epoch = 0; // augmente à chaque annulation : un résultat obtenu entre-temps est périmé
     this.worker = makeWorker();
     this.worker.onmessage = (e) => {
       const line = typeof e.data === 'string' ? e.data : String(e.data);
@@ -66,16 +67,29 @@ export class Engine {
     const uciok = this._waitFor((l) => l === 'uciok', ms);
     this.send('uci');
     await uciok;
+    // Table de hachage un peu plus grande que la valeur par défaut : les positions successives
+    // d'une même partie en profitent. Reste modeste pour ne pas faire souffrir un téléphone.
+    this.send('setoption name Hash value 32');
     const ready = this._waitFor((l) => l === 'readyok', ms);
     this.send('isready');
     await ready;
   }
 
-  // Évalue une position. Retourne { cp (du point de vue des Blancs), best (uci), pv, depth }.
-  evaluate(fen, depth = 14) {
+  // Interrompt la recherche en cours (le résultat renvoyé est alors marqué `stale`).
+  cancel() {
+    this.epoch++;
+    if (!this.dead) this.send('stop');
+  }
+
+  // Évalue une position. Retourne { cp (du point de vue des Blancs), best (uci), pv, depth }
+  // et, avec multipv = 2, `alt` : la deuxième meilleure ligne.
+  evaluate(fen, depth = 14, multipv = 1) {
     const run = () => {
       if (this.dead) return Promise.reject(this.dead);
-      return this.ready.then(() => searchPosition((c) => this.send(c), (f) => this.subscribe((l) => l !== null && f(l)), fen, depth));
+      const epoch = this.epoch;
+      return this.ready
+        .then(() => searchPosition((c) => this.send(c), (f) => this.subscribe((l) => l !== null && f(l)), fen, depth, multipv))
+        .then((rec) => (epoch === this.epoch ? rec : { ...rec, stale: true }));
     };
     const p = this.queue.then(run, run);
     this.queue = p.catch(() => {});

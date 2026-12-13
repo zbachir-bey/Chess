@@ -130,7 +130,6 @@ button.danger { color: #e88a84; }
 .cmt { margin: 10px 0 0; }
 .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
 .actions button { padding: 8px 12px; font-size: 13px; }
-.actions button.ai { color: var(--accent); }
 
 .sumtable { display: grid; grid-template-columns: 1fr 72px 72px; gap: 5px 6px; align-items: center; }
 .sumtable .h { color: var(--muted); text-align: right; font-size: 13px; }
@@ -154,23 +153,6 @@ button.danger { color: #e88a84; }
 .vchip.on { background: #33353b; }
 .hintline { color: var(--muted); font-size: 12px; margin: 0; }
 .small { font-size: 12px; }
-
-/* Chat */
-.chat-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
-.chat-head h3 { margin: 0; }
-.chat-head button { padding: 3px 9px; font-size: 12px; }
-.chat-log { max-height: 280px; min-height: 40px; overflow: auto; display: flex; flex-direction: column; gap: 8px; margin-bottom: 8px; }
-.msg { padding: 8px 10px; border-radius: 10px; max-width: 94%; overflow-wrap: anywhere; }
-.msg.user { align-self: flex-end; background: #4a3f2b; }
-.msg.ai { align-self: flex-start; background: var(--panel2); }
-.msg.note { align-self: stretch; color: var(--muted); font-size: 13px; background: transparent; padding: 2px 4px; }
-.msg .warn { margin-top: 6px; padding: 6px 8px; border-radius: 6px; background: #4a3b17; color: #f3dfa2; font-size: 12px; }
-.err { color: #ff8a80; }
-.ok { color: #9cc58a; }
-.chat-quick { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-bottom: 8px; }
-.chat-quick button { padding: 4px 9px; font-size: 13px; }
-.chat-form { display: flex; gap: 6px; margin-bottom: 6px; }
-.chat-form input { flex: 1; }
 
 /* Champs et fenêtres */
 dialog { background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 18px; padding: 22px 24px; width: min(660px, 92vw); }

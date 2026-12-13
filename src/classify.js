@@ -1,21 +1,67 @@
 import { Chess } from 'chess.js';
 
-export const CLASS_ORDER = ['brilliant', 'best', 'excellent', 'good', 'inaccuracy', 'mistake', 'blunder'];
+// Les dix notes de Game Review sur Chess.com, dans le même ordre.
+export const CLASS_ORDER = ['brilliant', 'great', 'best', 'excellent', 'good', 'book', 'inaccuracy', 'mistake', 'miss', 'blunder'];
 
 export const CLASSES = {
   brilliant: { label: 'Brillant', sym: '!!', color: '#1baca6' },
-  best: { label: 'Meilleur coup', sym: '★', color: '#7fb069' },
-  excellent: { label: 'Excellent', sym: '!', color: '#96bc4b' },
+  great: { label: 'Très bon coup', sym: '!', color: '#5c8bb0' },
+  best: { label: 'Meilleur coup', sym: '★', color: '#81b64c' },
+  excellent: { label: 'Excellent', sym: '👍', color: '#96bc4b' },
   good: { label: 'Bon coup', sym: '✓', color: '#7d8f69' },
+  book: { label: 'Théorie', sym: '📖', color: '#a88865' },
   inaccuracy: { label: 'Imprécision', sym: '?!', color: '#e6b422' },
   mistake: { label: 'Erreur', sym: '?', color: '#e58f2a' },
+  miss: { label: 'Occasion manquée', sym: '✗', color: '#ee6b55' },
   blunder: { label: 'Gaffe', sym: '??', color: '#ca3431' },
 };
 
+/* ---------- Points attendus (« Expected Points » de Chess.com) ---------- */
+
+// Chess.com convertit l'évaluation en points attendus (0 à 1) en tenant compte du classement du
+// joueur : un pion de plus est presque une victoire pour un maître, beaucoup moins pour un débutant.
+// La formule exacte n'est pas publiée. Ici : une courbe logistique dont la pente croît avec l'Elo.
+// À ajuster avec `npm run calibrate` quand on dispose de parties notées par Chess.com.
+export const K_DEFAULT = 0.003; // sans Elo connu (courbe plus plate que Lichess : 0.00368)
+const K_LOW = 0.0024; // Elo <= 800
+const K_HIGH = 0.0037; // Elo >= 2400
+
+export function kForElo(elo) {
+  const e = Number(elo);
+  if (!isFinite(e) || e <= 0) return K_DEFAULT;
+  const t = Math.max(0, Math.min(1, (e - 800) / (2400 - 800)));
+  return K_LOW + t * (K_HIGH - K_LOW);
+}
+
 // Probabilité de gain (0-100) du point de vue des Blancs, à partir des centipions.
-// Courbe un peu plus plate que celle de Lichess (0.00368) : plus proche des notes de Chess.com,
-// où un avantage de +2.5 ne vaut pas encore une partie gagnée.
-export const winPct = (cp) => 50 + 50 * (2 / (1 + Math.exp(-0.003 * cp)) - 1);
+export const winPct = (cp, elo) => 100 / (1 + Math.exp(-kForElo(elo) * cp));
+
+// Seuils de Chess.com (publiés) en points attendus perdus, exprimés en %.
+// Les autres valeurs (Brillant, Très bon coup, Occasion manquée) suivent les définitions publiées
+// de Chess.com, dont les chiffres ne le sont pas : ce sont des estimations à caler.
+export const RULES = {
+  excellent: 2, // perte <= 2 % : Excellent
+  good: 5, // <= 5 % : Bon coup
+  inaccuracy: 10, // <= 10 % : Imprécision
+  mistake: 20, // <= 20 % : Erreur, au-delà : Gaffe
+  sacrificeMaterial: 3, // matériel cédé pour parler de sacrifice de pièce (Chess.com : « good piece sacrifice »)
+  brilliantMinAfter: 45, // « pas en mauvaise position après le coup »
+  brilliantMaxAlt: 90, // « pas déjà gagnant sans le sacrifice » : la meilleure autre idée reste sous ce seuil
+  brilliantMaxBefore: 95, // idem, quand la deuxième ligne n'est pas connue
+  greatGapLow: 10, // « seul bon coup » : écart avec le 2e meilleur coup, Elo <= 800 (plus généreux)
+  greatGapHigh: 15, // idem, Elo >= 2000
+  missWin: 70, // seuil de « position gagnante » pour une occasion manquée
+  missMinLoss: 10,
+  missPrevLoss: 10, // l'adversaire vient de commettre une erreur d'au moins ce poids
+  missNotLost: 30, // en dessous, après le coup, on parle de gaffe et non d'occasion manquée
+  missedMateBelow: 97,
+};
+
+export const greatGap = (elo) => {
+  const e = Number(elo);
+  const t = isFinite(e) && e > 0 ? Math.max(0, Math.min(1, (e - 800) / 1200)) : 0.5;
+  return RULES.greatGapLow + t * (RULES.greatGapHigh - RULES.greatGapLow);
+};
 
 export function fmtEval(cp) {
   if (Math.abs(cp) >= 9000) {
@@ -48,53 +94,92 @@ export function sanOf(fen, uci) {
   }
 }
 
-// Matériel perdu par le joueur si on suit les 2 premiers coups de la meilleure suite après son coup.
-function lostMaterial(move, pvAfter) {
+function isCaptureUci(chess, uci) {
+  try {
+    const t = toMove(uci);
+    return chess.moves({ verbose: true }).some((m) => m.from === t.from && m.to === t.to && !!m.captured);
+  } catch {
+    return false;
+  }
+}
+
+// Matériel gagné (+) ou cédé (-) par le joueur à la fin de l'échange que prévoit le moteur après son
+// coup : on suit la meilleure suite tant que le coup suivant est une prise (6 demi-coups au plus).
+export function sacrificeDelta(move, pvAfter) {
   const base = material(new Chess(move.before), move.color);
   const c = new Chess(move.after);
-  for (const u of pvAfter.slice(0, 2)) {
+  const pv = pvAfter || [];
+  for (let k = 0; k < Math.min(pv.length, 6); k++) {
     try {
-      c.move(toMove(u));
+      c.move(toMove(pv[k]));
     } catch {
       break;
     }
+    if (!(pv[k + 1] && isCaptureUci(c, pv[k + 1]))) break;
   }
-  return base - material(c, move.color);
+  return material(c, move.color) - base;
 }
 
-// move : coup chess.js (verbose), e0 : eval avant le coup, e1 : eval après le coup.
-export function classifyMove(move, e0, e1) {
-  const w0 = winPct(e0.cp);
-  const w1 = winPct(e1.cp);
-  const mb = move.color === 'w' ? w0 : 100 - w0;
-  const ma = move.color === 'w' ? w1 : 100 - w1;
+// move : coup chess.js (verbose), e0 : évaluation avant le coup (valeur après le meilleur coup),
+// e1 : évaluation après le coup joué.
+// opts : { elo, book: {name, eco}|null, prevLoss (perte de l'adversaire au coup précédent, en %),
+//          alt: { best, second } (% du joueur pour le meilleur coup et le deuxième) }
+export function classifyMove(move, e0, e1, opts = {}) {
+  const elo = opts.elo;
+  const sgn = move.color === 'w' ? 1 : -1;
+  const side = (w) => (sgn === 1 ? w : 100 - w);
+  const mb = side(winPct(e0.cp, elo));
+  const ma = side(winPct(e1.cp, elo));
   const played = move.from + move.to + (move.promotion || '');
   const isBest = move.san.endsWith('#') || played === e0.best;
   const loss = isBest ? 0 : Math.max(0, mb - ma);
+  // La précision se calcule sur la courbe par défaut, indépendante de l'Elo (calée sur Chess.com).
+  const accLoss = isBest || opts.book ? 0 : Math.max(0, side(winPct(e0.cp)) - side(winPct(e1.cp)));
+
+  const near = loss <= RULES.excellent;
+  const sacrifice = near && !opts.book && e1.pv && e1.pv.length ? sacrificeDelta(move, e1.pv) : 0;
+  const isSacrifice = sacrifice <= -RULES.sacrificeMaterial && ma >= RULES.brilliantMinAfter;
+  const gap = opts.alt ? opts.alt.best - opts.alt.second : null;
 
   let cls;
-  if (isBest) cls = 'best';
-  else if (loss <= 2) cls = 'excellent';
-  else if (loss <= 5) cls = 'good';
-  else if (loss <= 10) cls = 'inaccuracy';
-  else if (loss <= 20) cls = 'mistake';
-  else cls = 'blunder';
-
-  // Brillant (heuristique) : excellent coup qui sacrifie au moins une pièce mineure
-  // sans dégrader la position.
-  if ((cls === 'best' || cls === 'excellent') && ma >= 45 && e1.pv && e1.pv.length) {
-    if (lostMaterial(move, e1.pv) >= 3) cls = 'brilliant';
+  if (opts.book) {
+    cls = 'book';
+  } else if (
+    near &&
+    isSacrifice &&
+    (opts.alt ? opts.alt.second < RULES.brilliantMaxAlt : mb < RULES.brilliantMaxBefore)
+  ) {
+    cls = 'brilliant';
+  } else if ((isBest || loss <= 0.5) && !move.san.endsWith('#') && gap != null && gap >= greatGap(elo)) {
+    cls = 'great';
+  } else if (isBest) {
+    cls = 'best';
+  } else {
+    const mateMissed = (sgn === 1 ? e0.cp >= 9000 : e0.cp <= -9000) && ma < RULES.missedMateBelow;
+    const chanceMissed =
+      (opts.prevLoss || 0) >= RULES.missPrevLoss && mb >= RULES.missWin && ma < RULES.missWin && loss >= RULES.missMinLoss;
+    if ((mateMissed || chanceMissed) && ma >= RULES.missNotLost) cls = 'miss';
+    else if (loss <= RULES.excellent) cls = 'excellent';
+    else if (loss <= RULES.good) cls = 'good';
+    else if (loss <= RULES.inaccuracy) cls = 'inaccuracy';
+    else if (loss <= RULES.mistake) cls = 'mistake';
+    else cls = 'blunder';
   }
 
-  const accuracy = Math.max(0, Math.min(100, 103.1668 * Math.exp(-0.04354 * loss) - 3.1669));
+  const accuracy = Math.max(0, Math.min(100, 103.1668 * Math.exp(-0.04354 * accLoss) - 3.1669));
   return {
     cls,
-    loss,
+    loss: opts.book ? 0 : loss,
     mb,
     ma,
     accuracy,
+    sacrifice,
+    gap,
+    opening: opts.book || null,
     bestUci: e0.best,
     bestSan: e0.best ? sanOf(move.before, e0.best) : null,
+    // L'analyse a-t-elle besoin de la 2e meilleure ligne pour trancher (Très bon coup / Brillant) ?
+    wantsAlt: !opts.book && !opts.alt && (isBest || loss <= 0.5) && mb >= 12,
   };
 }
 

@@ -1,10 +1,10 @@
 # Analyse d'échecs
 
-Site web ouvert à tous (ordinateur, téléphone, tablette) : on importe une partie en PGN, Stockfish l'analyse directement dans le navigateur de l'utilisateur, et chaque coup est noté comme sur Chess.com. Aucun compte, aucun serveur à payer : rien n'est envoyé nulle part. Le chat IA (bouton "IA") est une option avancée, masquée par défaut.
+Site web ouvert à tous (ordinateur, téléphone, tablette) : on importe une partie en PGN, Stockfish l'analyse directement dans le navigateur de l'utilisateur, et chaque coup est noté comme sur Chess.com. Aucun compte, aucun serveur à payer : rien n'est envoyé nulle part.
 
 ## En ligne (GitHub Pages)
 
-Chaque envoi sur la branche `main` reconstruit et publie le site (workflow `.github/workflows/pages.yml`). Réglage à faire une seule fois : dépôt > Settings > Pages > Source : **GitHub Actions**. Adresse : `https://zbachir-bey.github.io/Chess/`. Pour l'IA en local, Ollama doit autoriser cette origine : `OLLAMA_ORIGINS=https://zbachir-bey.github.io`.
+Chaque envoi sur la branche `main` reconstruit et publie le site (workflow `.github/workflows/pages.yml`). Réglage à faire une seule fois : dépôt > Settings > Pages > Source : **GitHub Actions**. Adresse : `https://zbachir-bey.github.io/Chess/`.
 
 ## Lancer
 
@@ -31,7 +31,7 @@ Pour régénérer le fichier unique après une modification : `npm run build:sin
 
 ## Utiliser
 
-1. Clique sur "Importer un PGN", colle la partie ou charge le fichier .pgn. Un fichier avec plusieurs parties (export mensuel Chess.com, par exemple) est accepté : tu choisis la partie dans la liste.
+1. Clique sur "Importer un PGN" : saisis ton pseudo Chess.com ou Lichess pour récupérer tes dernières parties, ou colle la partie, ou charge le fichier .pgn. Un fichier avec plusieurs parties (export mensuel Chess.com, par exemple) est accepté : tu choisis la partie dans la liste.
 2. L'analyse démarre : les coups se colorent au fur et à mesure.
 3. Navigue avec les boutons, les flèches du clavier (gauche/droite, Origine/Fin), en cliquant un coup dans la liste ou sur la courbe d'évaluation.
 4. "Plateau 2D" / "Plateau 3D" pour changer d'échiquier. En 3D : clic gauche pour tourner, molette pour zoomer. `F` retourne l'échiquier.
@@ -50,36 +50,38 @@ Exporter une partie depuis Chess.com : ouvrir la partie, icône de partage, ongl
 
 Clic droit + glisser : flèche (Maj : rouge, Ctrl : bleue). Clic droit sur une case : cercle. Redessiner la même marque l'efface, Échap efface tout.
 
-## Commentaires et IA
-
-Les commentaires automatiques sous chaque coup n'utilisent aucune IA. Le chat ("Réglages") envoie à un modèle de langage les données de Stockfish à expliquer.
-
-**Ollama (réglage par défaut)** : installe Ollama, puis `ollama pull qwen3:8b`. Adresse : `http://localhost:11434/v1`.
-
-Si la page est ouverte par double-clic et que la connexion échoue, Ollama refuse probablement l'origine `null`. Deux solutions :
-
-- recommandé : lancer l'appli avec `npm run dev` (origine localhost, autorisée par défaut) ;
-- sinon : définir `OLLAMA_ORIGINS=*` (Windows : `setx OLLAMA_ORIGINS "*"`) puis quitter et relancer Ollama. Attention : tant que ce réglage est actif, n'importe quel site web visité peut interroger ton Ollama.
-
-LM Studio, OpenAI, OpenRouter et Anthropic sont aussi proposés. La clé API est stockée en clair dans le navigateur (localStorage) : ne l'enregistre pas sur un ordinateur partagé.
-
-**Limite de la vérification** : l'avertissement ne signale que les coups absents des données et illégaux dans la position affichée et la précédente. Les coups de pion simples (e4) et la notation française (Cf3) ne sont pas vérifiés, et les explications elles-mêmes ne le sont pas.
-
 ## Notation des coups
 
-Basée sur la perte de probabilité de gain entre le meilleur coup et le coup joué :
+Les dix notes de Game Review de Chess.com, avec ses seuils publiés (« Classification V2 », modèle des points attendus) :
 
-| Classe | Critère |
+| Note | Règle |
 | --- | --- |
+| Théorie | la position obtenue figure dans la base d'ouvertures |
+| Brillant | coup (presque) le meilleur qui sacrifie au moins une pièce, sans mauvaise position après le coup, et sans être déjà gagnant sans lui |
+| Très bon coup | le seul bon coup : le deuxième meilleur choix perd nettement plus de chances de gain |
 | Meilleur coup | identique au choix de Stockfish |
 | Excellent | perte de 2 % ou moins |
 | Bon coup | 5 % ou moins |
 | Imprécision | 10 % ou moins |
 | Erreur | 20 % ou moins |
+| Occasion manquée | l'avantage décisif disponible (ou un mat) n'a pas été saisi, sans que la position soit perdue ensuite |
 | Gaffe | plus de 20 % |
-| Brillant | bon coup qui sacrifie au moins une pièce mineure sans dégrader la position (heuristique) |
 
-La précision est la moyenne des précisions par coup (formule de Lichess). Les seuils sont dans `src/classify.js`, faciles à ajuster.
+**Ce qui est exactement celui de Chess.com** : les seuils Excellent, Bon coup, Imprécision, Erreur et Gaffe, et le principe des points attendus qui dépendent du classement du joueur (lu dans `WhiteElo` et `BlackElo` du PGN).
+
+**Ce qui est une estimation** : Chess.com ne publie ni la formule des points attendus, ni les chiffres de Brillant, Très bon coup et Occasion manquée, ni sa base d'ouvertures. Le site utilise une courbe logistique dont la pente croît avec l'Elo, la base d'ouvertures Lichess (licence CC0, environ 8 000 positions) et des seuils raisonnables. Les écarts avec Chess.com viennent surtout de là, et du moteur (Chess.com analyse plus profond). Tous ces réglages sont dans `RULES` et `kForElo` de `src/classify.js`.
+
+**Caler sur Chess.com** : note, pour une partie, les coups que Chess.com marque, dans un fichier texte (une ligne `<demi-coup> <note>`, par exemple `31 brilliant`), puis lance `npm run calibrate -- partie.pgn notes.txt`. Le script compare coup par coup et signale les écarts.
+
+La précision globale est la moyenne des précisions par coup (formule de Lichess) ; Chess.com utilise son propre calcul (CAPS), donc l'écart de quelques points est normal.
+
+## Import par pseudo
+
+Dans « Importer un PGN », choisir Chess.com ou Lichess et saisir son pseudo récupère les 30 dernières parties d'échecs standard (API publiques, sans compte ni clé). Le navigateur contacte directement ces sites.
+
+## Rapidité
+
+Chaque évaluation est mémorisée dans le navigateur (IndexedDB) : une partie déjà analysée, ou une ouverture déjà vue, ne se recalcule pas, même après avoir fermé la page. Les résultats s'affichent coup par coup pendant l'analyse, et importer une autre partie interrompt tout de suite la recherche en cours.
 
 ## Précision de l'analyse
 
@@ -93,10 +95,13 @@ Pour utiliser la version complète (94 Mo, plus lente à charger) : copie `stock
 - `src/engine-embedded.js`, `src/engine-data.js` : copie de Stockfish embarquée (engine-data.js est généré par `scripts/copy-engine.mjs`)
 - `scripts/inline.mjs`, `vite.single.config.js` : fabrication du fichier unique
 - `src/analysis.js` : analyse d'une partie position par position
-- `src/classify.js` : notes, précision, résumé
+- `src/classify.js` : notes, précision, résumé (réglages dans `RULES`)
+- `src/book.js`, `src/book-data.js` : théorie d'ouverture (`book-data.js` est généré par `scripts/build-book.mjs`)
+- `src/evalcache.js` : mémoire des évaluations (navigateur)
+- `src/import-api.js` : import par pseudo (Chess.com, Lichess)
+- `npm run calibrate` : comparaison des notes avec celles de Chess.com
 - `src/boards/board2d.js`, `src/boards/board3d.js` : les deux échiquiers (même interface)
-- `src/facts.js` : commentaires automatiques et contexte envoyé à l'IA
-- `src/llm.js` : connexion au modèle de langage
+- `src/facts.js` : commentaires automatiques (sans IA)
 - `npm run facts-test` : test des faits sans navigateur
 - `src/main.js` : interface
 - `npm run selftest` : analyse de la partie de l'Opéra en ligne de commande, sans navigateur
@@ -106,5 +111,7 @@ Pour utiliser la version complète (94 Mo, plus lente à charger) : copie `stock
 Notes personnelles par ouverture (PGN avec commentaires), exercices tirés de tes propres erreurs, comparaison avec des parties de grands joueurs (API Opening Explorer de Lichess).
 
 ## Crédits
+
+Positions d'ouverture : base lichess-org/chess-openings (CC0).
 
 Pièces d'échecs "cburnett" de Colin M. L. Burnett (Wikimedia Commons), licence CC BY-SA 3.0, fou modifié (sans croix).

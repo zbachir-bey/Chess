@@ -18,7 +18,7 @@ const sf = require('stockfish')('lite-single', (line) => {
   for (const l of [...listeners]) l(line);
 });
 const engine = {
-  evaluate: (fen, depth) =>
+  evaluate: (fen, depth, multipv = 1) =>
     searchPosition(
       (c) => sf.processCommand(c),
       (f) => {
@@ -27,6 +27,7 @@ const engine = {
       },
       fen,
       depth,
+      multipv,
     ),
 };
 sf.processCommand('uci');

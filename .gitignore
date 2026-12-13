@@ -1,3 +1,5 @@
 node_modules
 dist
 public/stockfish
+analyse-echecs.html
+dist-single

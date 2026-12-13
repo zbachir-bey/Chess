@@ -6,8 +6,8 @@ import { CLASSES, CLASS_ORDER, summarize, fmtEval, winPct } from './classify.js'
 import { Board2D } from './boards/board2d.js';
 import { applyTheme, getThemeId, THEMES } from './themes.js';
 import { initNotes } from './notes.js';
-import { moveFacts, autoComment, buildContext, allowedSans, findUnverifiedMoves, playLine, numberedSan } from './facts.js';
-import * as LLM from './llm.js';
+import { moveFacts, autoComment, playLine, numberedSan } from './facts.js';
+import { SITES } from './import-api.js';
 
 const EXAMPLE = `[Event "Opéra de Paris"]
 [Site "Paris FRA"]
@@ -21,7 +21,6 @@ const EXAMPLE = `[Event "Opéra de Paris"]
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const START = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
-const FLAGGED = new Set(['mistake', 'blunder', 'brilliant']);
 
 const state = {
   main: null, // partie importée
@@ -40,12 +39,6 @@ const state = {
   userCircles: [],
   playEngine: false,
   autoTimer: null,
-  chat: [], // historique envoyé au LLM : [{role, content}]
-  abort: null,
-  llm: LLM.loadSettings(),
-  autoExplain: false,
-  explained: new Set(),
-  autoExplainTimer: null,
 };
 const boards = { '2d': new Board2D($('#board2d')) };
 let engine = null;
@@ -95,11 +88,12 @@ const decorateAll = () => allBoards().forEach(decorate);
 function calloutFor(L, ply) {
   if (!L || ply < 1) return null;
   const r = L.results[ply - 1];
-  if (!r || !['brilliant', 'excellent', 'mistake', 'blunder'].includes(r.cls)) return null;
+  if (!r || !['brilliant', 'great', 'excellent', 'mistake', 'miss', 'blunder'].includes(r.cls)) return null;
   const m = L.moves[ply - 1];
   const f = moveFacts(L, ply);
   let text;
   if (r.cls === 'brilliant') text = 'Un sacrifice juste : la position reste excellente.';
+  else if (r.cls === 'great') text = 'Le seul bon coup de la position.';
   else if (r.cls === 'excellent') text = `Presque le meilleur coup (${esc(r.bestSan || '')}).`;
   else {
     const parts = [];
@@ -398,7 +392,6 @@ function updateUI() {
 
   renderPlayers();
   renderGraph();
-  scheduleAutoExplain();
 }
 
 function renderMoveInfo() {
@@ -425,7 +418,7 @@ function renderMoveInfo() {
         showBestFix = true;
         html += `<p class="cmt"><b>À la place :</b> ${esc(c.bestLine.text)}</p>`;
       }
-      if (c.refut && c.refut.moves.length && (r.cls === 'inaccuracy' || r.cls === 'mistake' || r.cls === 'blunder')) {
+      if (c.refut && c.refut.moves.length && (r.cls === 'inaccuracy' || r.cls === 'mistake' || r.cls === 'miss' || r.cls === 'blunder')) {
         html += `<p class="cmt muted">Suite probable après le coup joué : ${esc(c.refut.text)}</p>`;
       }
     }
@@ -442,7 +435,6 @@ function renderMoveInfo() {
   html += '<div class="actions">';
   if (showBestFix) html += '<button data-act="fix">Voir ce qu\'il fallait jouer</button>';
   if (canContinue) html += '<button data-act="here">Jouer la meilleure suite</button>';
-  if (L.moves.length) html += '<button data-act="explain" class="ai">Expliquer avec l\'IA</button>';
   html += '</div>';
   el.innerHTML = html;
 }
@@ -459,8 +451,6 @@ $('#moveInfo').addEventListener('click', (e) => {
   } else if (act === 'here' && L.evals[ply]) {
     const e1 = L.evals[ply];
     openLine(L.fens[ply], e1.pv && e1.pv.length ? e1.pv : [e1.best], ply);
-  } else if (act === 'explain') {
-    askExplain();
   }
 });
 
@@ -559,16 +549,13 @@ function beginGame(pgn, depth) {
   }
   const id = ++state.runId;
   stopAuto();
-  if (state.abort) state.abort.abort();
   if (state.variation) state.variation.run++;
+  if (engine) engine.cancel(); // la recherche en cours (parfois longue) n'a plus d'intérêt
   state.main = game;
   state.line = game;
   state.variation = null;
   state.ply = 0;
   state.depth = depth;
-  state.explained.clear();
-  state.chat = [];
-  $('#chatLog').innerHTML = '';
   clearTransient();
   buildMoves();
   syncAll(false);
@@ -671,7 +658,11 @@ $('#importBtn').onclick = () => {
   $('#importError').textContent = '';
   openDlg(dlg);
 };
-$('#cancelBtn').onclick = () => closeDlg(dlg);
+$('#cancelBtn').onclick = () => {
+  if (apiCtl) apiCtl.abort();
+  $('#apiFetch').disabled = false;
+  closeDlg(dlg);
+};
 $('#exampleBtn').onclick = () => {
   $('#pgnText').value = EXAMPLE;
   refreshGameList();
@@ -683,6 +674,63 @@ $('#pgnFile').onchange = async (e) => {
   $('#pgnText').value = await f.text();
   refreshGameList();
 };
+
+// Parties d'un joueur via l'API de Chess.com ou de Lichess.
+const pref = {
+  get: (k) => {
+    try {
+      return localStorage.getItem(k);
+    } catch {
+      return null;
+    }
+  },
+  set: (k, v) => {
+    try {
+      localStorage.setItem(k, v);
+    } catch {}
+  },
+};
+$('#apiSite').innerHTML = Object.entries(SITES).map(([k, s]) => `<option value="${k}">${esc(s.label)}</option>`).join('');
+$('#apiSite').value = pref.get('chess.apiSite') && SITES[pref.get('chess.apiSite')] ? pref.get('chess.apiSite') : 'chesscom';
+$('#apiUser').value = pref.get('chess.apiUser') || '';
+let apiCtl = null;
+async function fetchMyGames() {
+  const user = $('#apiUser').value.trim();
+  const site = $('#apiSite').value;
+  $('#importError').textContent = '';
+  if (!user) {
+    $('#importError').textContent = 'Entre ton pseudo.';
+    return;
+  }
+  if (apiCtl) apiCtl.abort();
+  const ctl = (apiCtl = new AbortController());
+  $('#apiFetch').disabled = true;
+  $('#apiStatus').textContent = 'Recherche des parties...';
+  try {
+    const pgns = await SITES[site].fetch(user, { signal: ctl.signal });
+    if (ctl.signal.aborted) return;
+    if (!pgns.length) throw new Error('Aucune partie trouvée pour ce pseudo.');
+    pref.set('chess.apiSite', site);
+    pref.set('chess.apiUser', user);
+    $('#pgnText').value = pgns.join('\n\n');
+    refreshGameList();
+    $('#apiStatus').textContent = `${pgns.length} parties récupérées, les plus récentes d'abord. Choisis celle à analyser.`;
+  } catch (e) {
+    if (e && e.name === 'AbortError') return;
+    $('#apiStatus').textContent = '';
+    $('#importError').textContent = e instanceof TypeError ? 'Impossible de joindre le site (connexion coupée ou accès bloqué par le navigateur).' : e.message || String(e);
+  } finally {
+    if (apiCtl === ctl) $('#apiFetch').disabled = false;
+  }
+}
+$('#apiFetch').onclick = fetchMyGames;
+$('#apiUser').onkeydown = (e) => {
+  if (e.key === 'Enter') {
+    e.preventDefault();
+    fetchMyGames();
+  }
+};
+
 $('#analyzeBtn').onclick = () => {
   refreshGameList();
   if (!games.length) {
@@ -697,192 +745,12 @@ $('#analyzeBtn').onclick = () => {
   closeDlg(dlg);
 };
 
-/* ---------- Chat avec l'IA (ancré sur Stockfish) ---------- */
-function bubble(kind, html) {
-  const log = $('#chatLog');
-  const d = document.createElement('div');
-  d.className = 'msg ' + kind;
-  d.innerHTML = html;
-  log.append(d);
-  log.scrollTop = log.scrollHeight;
-  return d;
-}
-
-function setBusy(b) {
-  $('#chatSend').textContent = b ? 'Stop' : 'Envoyer';
-  $('#chatSend').dataset.busy = b ? '1' : '';
-}
-
-async function ask(question, { auto = false, summary = false } = {}) {
-  const L = state.line;
-  if (!L) {
-    bubble('note', 'Importe d\'abord une partie.');
-    return;
-  }
-  if (!LLM.isConfigured(state.llm)) {
-    openLlmDialog("Configure d'abord l'IA (service, adresse et modèle).");
-    return;
-  }
-  if (!summary && state.ply > 0 && !L.results[state.ply - 1]) {
-    bubble('note', "L'analyse de ce coup n'est pas terminée : attends la fin de la barre de progression, puis réessaie.");
-    return;
-  }
-  if (state.abort) state.abort.abort();
-  const ctrl = new AbortController();
-  state.abort = ctrl;
-
-  const src = summary ? state.main : L;
-  const at = summary ? state.main.moves.length : state.ply;
-  const ctx = buildContext(state.main, src, at);
-  const allowed = allowedSans(state.main, src, at);
-  const messages = [...state.chat.slice(-8), { role: 'user', content: `CONTEXTE (données Stockfish, fiables) :\n${ctx}\n\nQUESTION : ${question}` }];
-
-  if (!auto) bubble('user', esc(question));
-  const out = bubble('ai', auto ? '<span class="muted small">Commentaire automatique</span><br>...' : '<span class="muted">...</span>');
-  setBusy(true);
-  try {
-    const full = await LLM.streamChat(state.llm, LLM.SYSTEM_PROMPT, messages, {
-      signal: ctrl.signal,
-      onText: (t) => {
-        const { text, thinking } = LLM.stripThink(t);
-        out.innerHTML = (auto ? '<span class="muted small">Commentaire automatique</span><br>' : '') + (text ? LLM.renderAnswer(text) : '') + (thinking ? '<span class="muted"> (réflexion...)</span>' : '');
-        $('#chatLog').scrollTop = $('#chatLog').scrollHeight;
-      },
-    });
-    const { text } = LLM.stripThink(full);
-    if (!text.trim()) throw new Error('Le modèle a renvoyé une réponse vide.');
-    const bad = findUnverifiedMoves(text, allowed);
-    if (bad.length) {
-      out.insertAdjacentHTML('beforeend', `<div class="warn">Attention : ${esc(bad.join(', '))} ne figure pas dans l'analyse de Stockfish. Vérifie ce coup en le jouant sur l'échiquier.</div>`);
-    }
-    state.chat.push({ role: 'user', content: question }, { role: 'assistant', content: text });
-  } catch (e) {
-    if (e && e.name === 'AbortError') out.insertAdjacentHTML('beforeend', ' <span class="muted small">(interrompu)</span>');
-    else out.innerHTML = `<span class="err">${esc(e.message || e)}</span>`;
-  } finally {
-    if (state.abort === ctrl) {
-      state.abort = null;
-      setBusy(false);
-    }
-  }
-}
-
-function askExplain() {
-  const L = state.line;
-  if (!L) return;
-  const r = state.ply > 0 ? L.results[state.ply - 1] : null;
-  ask(
-    r
-      ? `Explique-moi simplement pourquoi ce coup est classé « ${CLASSES[r.cls].label} »${r.cls === 'best' || r.cls === 'brilliant' ? '' : ' et ce que j\'aurais pu jouer à la place'}.`
-      : 'Que recommande Stockfish dans cette position, et pourquoi ?',
-  );
-}
-
-function scheduleAutoExplain() {
-  clearTimeout(state.autoExplainTimer);
-  const L = state.line;
-  if (!state.autoExplain || !L || state.ply === 0 || state.abort || !LLM.isConfigured(state.llm)) return;
-  const r = L.results[state.ply - 1];
-  if (!r || !FLAGGED.has(r.cls)) return;
-  const key = L.fens[state.ply] + '|' + L.moves[state.ply - 1].san;
-  if (state.explained.has(key)) return;
-  state.autoExplainTimer = setTimeout(() => {
-    if (state.line !== L || state.abort) return;
-    state.explained.add(key);
-    ask(`Explique brièvement ce coup (« ${CLASSES[r.cls].label} ») et ce qu'il fallait jouer.`, { auto: true });
-  }, 1000);
-}
-
-$('#chatForm').onsubmit = (e) => {
-  e.preventDefault();
-  if ($('#chatSend').dataset.busy) {
-    if (state.abort) state.abort.abort();
-    return;
-  }
-  const q = $('#chatInput').value.trim();
-  if (!q) return;
-  $('#chatInput').value = '';
-  ask(q);
-};
-$('#explainBtn').onclick = askExplain;
-$('#summaryBtn').onclick = () => ask('Résume cette partie : déroulement, moments clés et trois conseils concrets pour progresser.', { summary: true });
-$('#autoExplain').onchange = (e) => {
-  state.autoExplain = e.target.checked;
-  if (state.autoExplain && !LLM.isConfigured(state.llm)) openLlmDialog("Configure d'abord l'IA pour activer les commentaires automatiques.");
-  scheduleAutoExplain();
-};
-
-/* ---------- Réglages de l'IA ---------- */
-const llmDlg = $('#llmDialog');
-const HELP = {
-  ollama:
-    "Installe Ollama (ollama.com), puis dans un terminal : ollama pull qwen3:8b. Gratuit et privé : rien ne quitte ton ordinateur. Si tu ouvres l'appli par double-clic sur le fichier .html, définis aussi la variable d'environnement OLLAMA_ORIGINS=* puis relance Ollama.",
-  lmstudio: "Dans LM Studio, charge un modèle et active le serveur local (onglet Developer). Si tu ouvres l'appli par double-clic, active aussi l'option CORS du serveur.",
-  openai: 'Indique le nom exact du modèle de ton compte. La clé est envoyée directement à OpenAI.',
-  openrouter: 'Indique le nom du modèle OpenRouter (certains sont gratuits). La clé est envoyée directement à OpenRouter.',
-  anthropic: 'Clé créée sur console.anthropic.com. Un petit modèle suffit pour ces commentaires. La clé est envoyée directement à Anthropic.',
-  custom: "N'importe quel serveur compatible OpenAI (adresse se terminant par /v1).",
-};
-
-function fillLlmForm() {
-  const s = state.llm;
-  $('#llmPreset').innerHTML = Object.entries(LLM.PRESETS).map(([k, p]) => `<option value="${k}"${k === s.preset ? ' selected' : ''}>${esc(p.label)}</option>`).join('');
-  $('#llmUrl').value = s.url;
-  $('#llmModel').value = s.model;
-  $('#llmKey').value = s.key || '';
-  refreshLlmHelp();
-}
-function refreshLlmHelp() {
-  const k = $('#llmPreset').value;
-  $('#llmHelp').textContent = HELP[k] || '';
-  $('#llmKeyRow').classList.toggle('hidden', k === 'ollama' || k === 'lmstudio');
-}
-function readLlmForm() {
-  const preset = $('#llmPreset').value;
-  return { preset, kind: LLM.PRESETS[preset].kind, url: $('#llmUrl').value.trim(), model: $('#llmModel').value.trim(), key: $('#llmKey').value.trim() };
-}
-function openLlmDialog(msg) {
-  fillLlmForm();
-  $('#llmResult').textContent = msg || '';
-  $('#llmResult').className = 'muted';
-  openDlg(llmDlg);
-}
-$('#llmSettingsBtn').onclick = () => openLlmDialog('');
-$('#llmCancel').onclick = () => closeDlg(llmDlg);
-$('#llmPreset').onchange = () => {
-  const p = LLM.PRESETS[$('#llmPreset').value];
-  $('#llmUrl').value = p.url;
-  $('#llmModel').value = p.model;
-  refreshLlmHelp();
-};
-$('#llmSave').onclick = () => {
-  state.llm = readLlmForm();
-  const ok = LLM.saveSettings(state.llm);
-  if (!ok) showError("Impossible d'enregistrer les réglages dans ce navigateur (stockage bloqué). Ils sont gardés jusqu'à la fermeture de la page.");
-  closeDlg(llmDlg);
-};
-$('#llmTest').onclick = async () => {
-  const s = readLlmForm();
-  const out = $('#llmResult');
-  out.className = 'muted';
-  out.textContent = 'Test en cours...';
-  try {
-    const t = await LLM.streamChat(s, 'Tu es un assistant. Réponds en un mot.', [{ role: 'user', content: 'Réponds simplement : OK' }], {});
-    out.className = 'ok';
-    out.textContent = 'Connexion réussie. Réponse du modèle : ' + LLM.stripThink(t).text.slice(0, 80);
-  } catch (e) {
-    out.className = 'err';
-    out.textContent = e.message || String(e);
-  }
-};
-
 /* ---------- Événements ---------- */
 $('#viewSwitch').onclick = (e) => {
   const b = e.target.closest('button');
   if (b) setView(b.dataset.view);
 };
 $('#flipBtn').onclick = flip;
-$('#aiToggle').onclick = () => $('#chat').classList.toggle('hidden');
 function flip() {
   state.flipped = !state.flipped;
   for (const b of allBoards()) b.setFlipped(state.flipped);
@@ -951,7 +819,7 @@ $('#tabs').onclick = (e) => {
   document.querySelectorAll('#tabs button').forEach((x) => x.classList.toggle('on', x === b));
   $('#tab-analyse').classList.toggle('hidden', state.tab !== 'analyse');
   $('#tab-notes').classList.toggle('hidden', state.tab !== 'notes');
-  document.querySelectorAll('#viewSwitch, #flipBtn, #aiToggle, #importBtn, #engineStatus').forEach((x) => x.classList.toggle('hidden', state.tab !== 'analyse'));
+  document.querySelectorAll('#viewSwitch, #flipBtn, #importBtn, #engineStatus').forEach((x) => x.classList.toggle('hidden', state.tab !== 'analyse'));
   if (state.tab === 'notes') notesApi.show();
 };
 

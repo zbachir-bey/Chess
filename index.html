@@ -3,6 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <link rel="icon" href="data:," />
     <title>Analyse d'échecs</title>
   </head>
   <body>
@@ -21,7 +22,6 @@
             <button data-view="3d">3D</button>
           </div>
           <button id="flipBtn" title="Retourner l'échiquier (F)">Retourner</button>
-          <button id="aiToggle" title="Afficher ou masquer le chat IA (avancé)">IA</button>
           <button id="importBtn" class="primary">Importer un PGN</button>
         </div>
       </header>
@@ -61,23 +61,6 @@
         </section>
         <aside class="side">
           <div class="card" id="moveInfo"></div>
-          <div class="card chat hidden" id="chat">
-            <div class="chat-head">
-              <h3>Discuter avec l'IA</h3>
-              <button id="llmSettingsBtn" title="Choisir le modèle d'IA">Réglages</button>
-            </div>
-            <div class="chat-log" id="chatLog"></div>
-            <div class="chat-quick">
-              <button id="explainBtn">Expliquer ce coup</button>
-              <button id="summaryBtn">Résumer la partie</button>
-              <label class="check"><input type="checkbox" id="autoExplain" /> Commenter les erreurs automatiquement</label>
-            </div>
-            <form class="chat-form" id="chatForm">
-              <input id="chatInput" type="text" placeholder="Pourquoi ce coup est mauvais ? Et si je jouais Nf3 ?" autocomplete="off" />
-              <button class="primary" id="chatSend" type="submit">Envoyer</button>
-            </form>
-            <div class="muted small">Les coups et les évaluations viennent de Stockfish : l'IA ne fait que les expliquer. Certains coups douteux sont signalés, mais l'IA peut quand même se tromper.</div>
-          </div>
           <div class="card graph-card"><div class="graph" id="graph"></div></div>
           <div class="card" id="summary"></div>
           <div class="card moves" id="moves"></div>
@@ -154,7 +137,13 @@
 
       <dialog id="importDialog">
         <h2>Importer une partie</h2>
-        <p class="muted">Colle un PGN (ou charge un fichier). Un fichier avec plusieurs parties est accepté : tu choisis laquelle analyser.</p>
+        <p class="muted">Récupère tes dernières parties avec ton pseudo, ou colle un PGN (ou charge un fichier). Plusieurs parties sont acceptées : tu choisis laquelle analyser.</p>
+        <div class="row">
+          <select id="apiSite" aria-label="Site"></select>
+          <input id="apiUser" type="text" placeholder="Ton pseudo" autocomplete="off" autocapitalize="off" spellcheck="false" />
+          <button id="apiFetch">Récupérer mes parties</button>
+        </div>
+        <p class="muted small" id="apiStatus"></p>
         <textarea id="pgnText" placeholder="[Event &quot;...&quot;]&#10;1. e4 e5 2. Nf3 ..."></textarea>
         <div class="row">
           <input type="file" id="pgnFile" accept=".pgn,.txt" />
@@ -178,23 +167,6 @@
           <button id="exampleBtn">Charger un exemple (Morphy, 1858)</button>
           <button id="cancelBtn">Fermer</button>
           <button id="analyzeBtn" class="primary">Analyser</button>
-        </div>
-      </dialog>
-
-      <dialog id="llmDialog">
-        <h2>Réglages de l'IA</h2>
-        <p class="muted">L'IA sert uniquement à expliquer les résultats de Stockfish. Choisis un modèle local gratuit ou un service avec clé API.</p>
-        <div class="row"><label class="lbl">Service</label><select id="llmPreset"></select></div>
-        <div class="row"><label class="lbl">Adresse</label><input id="llmUrl" type="text" spellcheck="false" /></div>
-        <div class="row"><label class="lbl">Modèle</label><input id="llmModel" type="text" spellcheck="false" /></div>
-        <div class="row" id="llmKeyRow"><label class="lbl">Clé API</label><input id="llmKey" type="password" autocomplete="off" /></div>
-        <p class="muted small" id="llmHelp"></p>
-        <p id="llmResult" class="muted"></p>
-        <p class="muted small">Les réglages (clé comprise) sont gardés uniquement dans ce navigateur et envoyés directement au service choisi.</p>
-        <div class="row end">
-          <button id="llmTest">Tester la connexion</button>
-          <button id="llmCancel">Fermer</button>
-          <button id="llmSave" class="primary">Enregistrer</button>
         </div>
       </dialog>
     </div>

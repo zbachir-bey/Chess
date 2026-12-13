@@ -12,7 +12,8 @@
     "preview": "vite preview --host",
     "selftest": "node scripts/selftest.mjs",
     "build:single": "node scripts/copy-engine.mjs && vite build -c vite.single.config.js && node scripts/inline.mjs",
-    "facts-test": "node scripts/facts-test.mjs"
+    "facts-test": "node scripts/facts-test.mjs",
+    "calibrate": "node scripts/calibrate.mjs"
   },
   "keywords": [],
   "author": "",
