@@ -83,6 +83,66 @@ function hangingPiece(m) {
   return null;
 }
 
+const ART = { p: 'un pion', n: 'un cavalier', b: 'un fou', r: 'une tour', q: 'la dame', k: 'le roi' };
+const CENTER = new Set(['d4', 'e4', 'd5', 'e5']);
+
+// Ce que fait un coup, en une courte phrase vérifiable (règles du jeu uniquement) ; null si rien de net.
+function describeMove(m) {
+  const opp = m.color === 'w' ? 'b' : 'w';
+  const c = new Chess(m.after);
+  const out = [];
+  if (m.san.endsWith('#')) return 'met échec et mat';
+  if (m.san.startsWith('O-O')) out.push('met le roi à l\'abri (roque)');
+  if (m.captured) {
+    const defended = c.attackers(m.to, opp).length > 0;
+    out.push(`prend ${ART[m.captured]}${defended ? '' : ' sans pouvoir être repris'}`);
+  }
+  if (m.san.includes('+')) out.push('donne échec');
+  // Pièces adverses menacées par la pièce qui vient de jouer.
+  const threatened = [];
+  for (const row of c.board())
+    for (const p of row) {
+      if (!p || p.color !== opp || p.type === 'k') continue;
+      if (!c.attackers(p.square, m.color).includes(m.to)) continue;
+      const lowestDef = Math.min(99, ...c.attackers(p.square, opp).map((s) => VAL[c.get(s).type] || 99));
+      if (VAL[p.type] > VAL[m.piece] || lowestDef === 99) threatened.push(`${ART[p.type]} en ${p.square}`);
+    }
+  if (threatened.length >= 2) out.push(`attaque deux pièces à la fois (${threatened.slice(0, 2).join(' et ')})`);
+  else if (threatened.length === 1 && !m.captured) out.push(`menace ${threatened[0]}`);
+  if (!out.length) {
+    if (CENTER.has(m.to) && (m.piece === 'p' || m.piece === 'n')) out.push('occupe le centre');
+    else if ((m.piece === 'n' || m.piece === 'b') && m.from[1] === (m.color === 'w' ? '1' : '8')) out.push('développe une pièce');
+  }
+  return out.length ? out.join(' et ') : null;
+}
+
+// Explication gratuite, sans IA : ce que fait le coup, ce que l'adversaire peut répondre, ce que
+// fait le meilleur coup, et le matériel en jeu. Uniquement des constats calculés.
+function whyParagraphs(f, line, ply) {
+  const { m, r } = f;
+  const out = [];
+  const mine = describeMove(m);
+  if (['best', 'brilliant', 'great', 'book', 'excellent', 'good'].includes(r.cls)) {
+    if (mine) out.push(`Ce coup ${mine}.`);
+    else out.push("Pas de gain de matériel immédiat : Stockfish l'apprécie pour la position qu'il donne (placement des pièces, sécurité du roi).");
+    return out;
+  }
+  const e1 = line.evals[ply];
+  if (f.refut && f.refut.moves.length) {
+    const rm = f.refut.moves[0];
+    const d = describeMove(rm);
+    out.push(`Après ${m.san}, ${SIDE_FR[rm.color]} peuvent jouer ${rm.san}${d ? ` : ce coup ${d}` : ''}.`);
+  } else if (e1 && f.mateAllowed != null) out.push(`Après ${m.san}, l'adversaire a un mat forcé en ${f.mateAllowed}.`);
+  if (f.bestLine && f.bestLine.moves.length) {
+    const bm = f.bestLine.moves[0];
+    const d = describeMove(bm);
+    out.push(`Le meilleur coup était ${bm.san}${d ? ` : il ${d}` : ''}.`);
+  }
+  if (f.swing <= -1) out.push(`Résultat : ${f.moverName} perdent environ ${-f.swing} point${f.swing <= -2 ? 's' : ''} de matériel dans la suite principale.`);
+  else if (out.length) out.push("Pas de perte de matériel nette : l'erreur est surtout positionnelle (l'adversaire prend l'initiative ou une meilleure position).");
+  return out;
+}
+
 // Tout ce qu'on sait d'un coup d'une ligne (partie ou variante) : null si l'analyse n'est pas finie.
 export function moveFacts(line, ply) {
   const m = line.moves[ply - 1];
@@ -157,5 +217,6 @@ export function autoComment(line, ply) {
     bestLine: f.bestLine,
     refut: f.refut,
     showBest: !['best', 'brilliant', 'great', 'book'].includes(r.cls) && !!f.bestLine,
+    why: whyParagraphs(f, line, ply),
   };
 }

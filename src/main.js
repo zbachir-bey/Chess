@@ -414,6 +414,7 @@ function renderMoveInfo() {
     if (c) {
       html += c.paragraphs.map((p) => `<p class="cmt">${esc(p)}</p>`).join('');
       if (r.deepDepth) html += `<p class="muted small">Confirmé par une analyse plus profonde (profondeur ${r.deepDepth}).</p>`;
+      if (c.why && c.why.length) html += `<div class="why"><b>Pourquoi ?</b>${c.why.map((p) => `<p>${esc(p)}</p>`).join('')}</div>`;
       if (c.showBest) {
         showBestFix = true;
         html += `<p class="cmt"><b>À la place :</b> ${esc(c.bestLine.text)}</p>`;
