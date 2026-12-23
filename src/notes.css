@@ -20,3 +20,8 @@
 .tr-row .small { flex: none; }
 .tr-said { margin: 0 0 8px; white-space: pre-line; line-height: 1.5; }
 #notePgn { margin-top: 6px; }
+
+/* Ordinateur : la colonne de l'échiquier suit sa taille, le reste de la largeur va aux notes. */
+@media (min-width: 1001px) {
+  .ne-layout { grid-template-columns: clamp(320px, calc(100dvh - 260px), calc(100% - 448px)) minmax(0, 1fr); }
+}
