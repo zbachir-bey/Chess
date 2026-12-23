@@ -3,6 +3,7 @@ import { Board2D } from './boards/board2d.js';
 import { parseFen } from './boards/reconcile.js';
 import { loadBook } from './book.js';
 import { bookMoves, openingName } from './explorer.js';
+import { fr } from './fr.js';
 import { pieceUrl, onThemeChange } from './themes.js';
 import { attachBoardInput } from './board-input.js';
 import { askPromotion, closePromotion, isPromotion } from './promotion.js';
@@ -16,7 +17,7 @@ import './notes.css';
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 // Un coup ou une ligne de coups, prêt pour la page. Les données restent en notation anglaise.
-const san = (s) => esc(s);
+const san = (s) => esc(fr(s));
 const plural = (n, one, many = one + 's') => `${n} ${n > 1 ? many : one}`;
 const excerpt = (s, max) => {
   const t = (s || '').trim().replace(/\s+/g, ' ');

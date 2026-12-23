@@ -50,7 +50,7 @@ Exporter une partie depuis Chess.com : ouvrir la partie, icône de partage, ongl
 - « Jouer la suite de… » et « Jouer la meilleure suite » rejouent la ligne de Stockfish pas à pas.
 - Chaque coup des lignes affichées (« À la place », « Suite probable », « Meilleure suite ») est cliquable : l'échiquier va directement à cette position.
 - "Stockfish répond à mes coups" : le moteur réplique à chacun de tes coups en variante.
-- "Retour à la partie" quitte la variante. Les variantes sont analysées à la profondeur 16 au maximum.
+- « Quitter » ramène à la partie. Les variantes sont analysées à la profondeur 16 au maximum.
 
 ## Flèches et cercles
 

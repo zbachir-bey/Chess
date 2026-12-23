@@ -371,6 +371,7 @@ dialog .row input[type="text"], dialog .row input[type="password"] { flex: 1; }
   #gameView:has(#varBar:not(.hidden)) #playerBottom { display: none; }
   #moveInfo { order: 5; margin: 0 8px; padding: 12px 14px; }
   #gameView .tools { order: 6; }
+  #gameView:has(.drawing) .tools { order: 4; }
   #gameView .graph { order: 7; }
   .details .card { order: 8; margin: 0 8px; }
   .moves-card { scroll-margin-top: 56px; }

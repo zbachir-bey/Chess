@@ -386,7 +386,7 @@ function renderVarBar() {
       return `<button class="vchip${state.line === V && state.ply === i + 1 ? ' on' : ''}" data-vply="${i + 1}">${prefix ? `<span class="mnum">${esc(prefix)}</span>` : ''}${r ? ico(r.cls) : ''}<span>${say(m.san)}</span></button>`;
     })
     .join('');
-  el.innerHTML = `<span class="vlabel">Variante</span><div class="vchips">${chips || '<span class="muted">Joue un coup sur l\'échiquier</span>'}</div><button id="exitVar">Retour à la partie</button>`;
+  el.innerHTML = `<span class="vlabel">Variante</span><div class="vchips">${chips || '<span class="muted">Joue un coup sur l\'échiquier</span>'}</div><button id="exitVar" title="Retour à la partie">Quitter</button>`;
 }
 
 /* ---------- Navigation ---------- */
@@ -518,7 +518,7 @@ function renderMoveInfo() {
   let trainable = false;
   if (ply === 0) {
     html += `<div class="info-head"><b>${L.isVariation ? 'Début de la variante' : 'Position de départ'}</b></div>`;
-    if (!L.isVariation) html += '<p class="lead">Avance dans la partie, ou va droit à la première erreur.</p>';
+    if (!L.isVariation) html += `<p class="lead">${errorPlies().length ? 'Avance dans la partie, ou va droit à la première erreur.' : 'Avance dans la partie pour voir chaque coup commenté.'}</p>`;
   } else {
     const m = L.moves[ply - 1];
     const r = L.results[ply - 1];
@@ -1148,7 +1148,7 @@ $('#graph').onclick = (e) => {
 };
 // Sur téléphone, un coup choisi plus bas dans la page se regarde sur l'échiquier : on y remonte.
 $('#gameView').addEventListener('click', (e) => {
-  if (e.target.closest('.mv, .lmv, .op-row, [data-act], #graph') && matchMedia('(max-width: 1000px)').matches) scrollTo(0, 0);
+  if (e.target.closest('.mv, .lmv, .op-row, [data-act], #graph, #drawBtn') && matchMedia('(max-width: 1000px)').matches) scrollTo(0, 0);
 });
 document.addEventListener('keydown', (e) => {
   if (state.tab !== 'analyse' || !state.gameOpen) return;
