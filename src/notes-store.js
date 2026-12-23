@@ -4,6 +4,7 @@ import { Chess } from 'chess.js';
 import { cleanMarks } from './marks.js';
 
 export const KEY = 'chess-notes-v1';
+export const REVIEW_KEY = 'chess-notes-review-v1';
 export const ANNOTS = ['!!', '!', '!?', '?!', '?', '??'];
 const START = new Chess().fen();
 
@@ -47,7 +48,54 @@ export function saveNote(storage, note) {
 export function deleteNote(storage, id) {
   const notes = loadNotes(storage).filter((n) => n.id !== id);
   write(storage, notes);
+  const review = loadReview(storage);
+  if (review[id]) {
+    delete review[id];
+    storage.setItem(REVIEW_KEY, JSON.stringify(review));
+  }
   return notes;
+}
+
+// Ajoute plusieurs notes nouvelles en une seule écriture : tout est enregistré, ou rien.
+export function addNotes(storage, list) {
+  const notes = [...loadNotes(storage), ...list];
+  write(storage, notes);
+  return notes;
+}
+
+/* ---------- Progression des révisions ---------- */
+// { id de note: { position: { step, due, seen, failed, done } } }. Rangée à part : réviser ne modifie
+// pas la note, donc ne crée pas de conflit entre deux onglets.
+export function loadReview(storage) {
+  try {
+    return cleanReview(JSON.parse(storage.getItem(REVIEW_KEY)));
+  } catch {
+    return {};
+  }
+}
+
+export function saveProgress(storage, noteId, key, progress) {
+  const review = loadReview(storage);
+  review[noteId] = { ...review[noteId], [key]: progress };
+  storage.setItem(REVIEW_KEY, JSON.stringify(review));
+  return review;
+}
+
+const count = (v) => (Number.isInteger(v) && v >= 0 ? v : 0);
+function cleanReview(src) {
+  const entries = (v) => (v && typeof v === 'object' && !Array.isArray(v) ? Object.entries(v) : []);
+  return Object.fromEntries(
+    entries(src)
+      .filter(([id]) => /^[\w-]{1,40}$/.test(id))
+      .map(([id, list]) => [
+        id,
+        Object.fromEntries(
+          entries(list)
+            .filter(([k, p]) => /^[\w/ -]{10,100}$/.test(k) && p && (p.done === true || /^\d{4}-\d\d-\d\d$/.test(p.due)))
+            .map(([k, p]) => [k, { step: Math.min(count(p.step), 5), due: p.done === true ? null : p.due, seen: count(p.seen), failed: count(p.failed), done: p.done === true }]),
+        ),
+      ]),
+  );
 }
 
 /* ---------- Restauration d'un fichier ---------- */
@@ -103,5 +151,8 @@ export function restoreNotes(storage, data) {
     else if (content(n) !== content(notes[i])) notes.push({ ...n, id: uid(), name: n.name + ' (restaurée)' });
   }
   write(storage, notes);
+  // La progression déjà présente dans ce navigateur l'emporte sur celle du fichier.
+  const review = { ...cleanReview(data.review), ...loadReview(storage) };
+  if (Object.keys(review).length) storage.setItem(REVIEW_KEY, JSON.stringify(review));
   return { notes, count: incoming.length };
 }

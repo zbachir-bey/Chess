@@ -82,16 +82,17 @@
           <div class="nh-head">
             <div>
               <h1>Mes notes</h1>
-              <p class="muted">Un échiquier par thème : ouverture, finale, plan de jeu. Écris ce que tu veux à chaque coup, ajoute des variantes, puis révise.</p>
+              <p class="muted">Ce que tu joues, contre quoi, et pourquoi. Note tes coups et les réponses possibles, puis révise-les.</p>
             </div>
             <div class="nh-actions">
               <button id="notesBackup" title="Télécharge toutes tes notes dans un fichier">Sauvegarder</button>
               <button id="notesRestore" title="Recharge des notes depuis un fichier de sauvegarde">Restaurer</button>
               <input type="file" id="notesFile" accept=".json" hidden />
-              <button id="notesNew" class="primary">Nouvelle note</button>
+              <button id="notesNew">Nouvelle note</button>
+              <button id="notesReview" class="primary hidden">Réviser</button>
             </div>
           </div>
-          <div class="notes-grid" id="notesGrid"></div>
+          <div id="notesGrid"></div>
           <p class="muted small">Tes notes sont gardées dans ce navigateur, sur cet appareil. Pense à les sauvegarder dans un fichier de temps en temps.</p>
         </section>
         <section id="notesEditor" class="notes-editor hidden">
@@ -118,12 +119,14 @@
               <div class="toggles">
                 <button id="neFlip">Retourner</button>
                 <button id="neTrain" class="primary">Réviser cette note</button>
+                <button id="neTrainHere">Réviser à partir d'ici</button>
               </div>
               <div class="toggles pen" id="nePen"></div>
               <div class="train hidden" id="neTrainBar"></div>
             </section>
             <aside class="side">
               <div class="card" id="neComment"></div>
+              <div class="card" id="neSuites"></div>
               <div class="card moves ne-moves" id="neMoves"></div>
               <p class="hintline">Joue les coups sur l'échiquier. Si un coup existe déjà à cet endroit, tu le suis ; sinon il est ajouté comme variante. Flèche : clic droit + glisser (Maj : rouge, Ctrl : bleue), ou « Dessiner » au doigt. Les flèches sont enregistrées avec le coup.</p>
             </aside>
@@ -138,9 +141,13 @@
         <p class="muted">Donne-lui un nom clair, par exemple « Défense française, variante Winawer ».</p>
         <div class="row"><input id="noteName" type="text" placeholder="Nom de la note" maxlength="80" autocomplete="off" /></div>
         <div class="row">
-          <label>Vu du côté des</label>
+          <label for="noteSide">Je joue les</label>
           <select id="noteSide"><option value="w">Blancs</option><option value="b">Noirs</option></select>
         </div>
+        <label for="notePgn" class="muted small">Facultatif : partir d'un PGN annoté (étude Lichess, ChessBase). Variantes, commentaires et flèches sont repris.</label>
+        <textarea id="notePgn" rows="4" placeholder="1. e4 e6 2. d4 d5 (2... c5) ..."></textarea>
+        <div class="row"><input type="file" id="notePgnFile" accept=".pgn,.txt" aria-label="Fichier PGN" /></div>
+        <p class="error" id="noteError" role="alert"></p>
         <div class="row end">
           <button id="noteCancel">Annuler</button>
           <button id="noteCreate" class="primary">Créer</button>

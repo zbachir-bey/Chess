@@ -1,16 +1,29 @@
 import { Chess } from 'chess.js';
 import { Board2D } from './boards/board2d.js';
 import { parseFen } from './boards/reconcile.js';
-import { epdKey } from './book-hash.js';
+import { loadBook } from './book.js';
+import { bookMoves, openingName } from './explorer.js';
 import { pieceUrl, onThemeChange } from './themes.js';
 import { attachBoardInput } from './board-input.js';
 import { askPromotion, closePromotion, isPromotion } from './promotion.js';
-import { ANNOTS, KEY, deleteNote, loadNotes, newRoot, restoreNotes, saveNote, uid } from './notes-store.js';
-import { MARK_COLORS, MARK_NAMES, boardMarks, clearMarks, hasMarks, letterOf, pgnMarks, toggleMark } from './marks.js';
+import { ANNOTS, KEY, REVIEW_KEY, addNotes, deleteNote, loadNotes, loadReview, newRoot, restoreNotes, saveNote, saveProgress, uid } from './notes-store.js';
+import { notesFromPgn, toPgn } from './notes-pgn.js';
+import { SESSION_MAX, answers, classify, countLines, countMoves, dueKeys, keyOf, lineText, moveNumber, nextTrail, positions, trunk } from './repertoire.js';
+import { dayOf, schedule } from './training/review.js';
+import { MARK_COLORS, MARK_NAMES, boardMarks, clearMarks, hasMarks, letterOf, toggleMark } from './marks.js';
+import './notes.css';
 
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-const NAG = { '!': 1, '?': 2, '!!': 3, '??': 4, '!?': 5, '?!': 6 };
+// Un coup ou une ligne de coups, prêt pour la page. Les données restent en notation anglaise.
+const san = (s) => esc(s);
+const plural = (n, one, many = one + 's') => `${n} ${n > 1 ? many : one}`;
+const excerpt = (s, max) => {
+  const t = (s || '').trim().replace(/\s+/g, ' ');
+  return t.length > max ? t.slice(0, max - 1).trimEnd() + '…' : t;
+};
+const BRANCH_COLOR = '#8a8f98'; // flèches grises des suites, distinctes des flèches dessinées
+const BRANCH_KEY = 'chess-notes-suites';
 
 function miniBoard(fen, flipped) {
   const pieces = parseFen(fen);
@@ -32,7 +45,6 @@ function previewFen(note) {
   while (n.children.length) n = n.children[0];
   return n.fen;
 }
-const countMoves = (n) => n.children.reduce((s, c) => s + 1 + countMoves(c), 0);
 
 export function initNotes() {
   const storage = {
@@ -50,7 +62,10 @@ export function initNotes() {
   let path = []; // [root, ..., courant]
   let sel = null;
   let board = null;
-  let train = null; // { color } pendant la révision
+  let train = null; // séance de révision en cours, voir trainStart
+  let review = loadReview(storage);
+  let showBranches = storage.getItem(BRANCH_KEY) !== '0';
+  let bookReady = false;
   let pen = null; // couleur du crayon (R, B, Y, G) en mode dessin, sinon null
   const cur = () => path[path.length - 1];
   const attempt = (fn) => {
@@ -93,6 +108,7 @@ export function initNotes() {
     refresh(false);
   }
   window.addEventListener('storage', (e) => {
+    if (e.key === REVIEW_KEY || e.key === null) review = loadReview(storage);
     if (e.key === KEY || e.key === null) syncFromStorage();
   });
   // Un onglet mis en veille (téléphone) peut manquer l'événement ci-dessus.
@@ -101,18 +117,52 @@ export function initNotes() {
   });
 
   /* ---------- Liste des notes ---------- */
+  const todoOf = (n) => dueKeys(n, review[n.id] || {}, dayOf());
+  const todoCount = (n) => {
+    const t = todoOf(n);
+    return t.due.length + t.fresh.length;
+  };
+  const nextNote = (except) => notes.filter((n) => n.id !== except && todoCount(n)).sort((a, b) => todoOf(b).due.length - todoOf(a).due.length)[0];
+
+  function noteCard(n) {
+    const line = trunk(n.root);
+    const opening = bookReady ? openingName(line.map((x) => x.fen)) : null;
+    const { due, fresh } = todoOf(n);
+    const status = due.length ? `${due.length} à revoir` : fresh.length ? `${fresh.length} à apprendre` : countMoves(n.root) ? 'À jour' : 'Vide';
+    return `<button class="note-card" data-id="${esc(n.id)}">${miniBoard(previewFen(n), n.side === 'b')}<b>${esc(n.name)}</b>
+      ${line.length > 1 ? `<span class="nc-line">${san(excerpt(lineText(line), 60))}</span>` : ''}
+      ${opening ? `<span>${esc(opening.name)}</span>` : ''}
+      <span>${plural(countMoves(n.root), 'coup')}, ${plural(n.root.children.length ? countLines(n.root) : 0, 'variante')}</span>
+      <span class="nc-due${due.length || fresh.length ? ' todo' : ''}">${status}</span></button>`;
+  }
+
   function renderHome() {
     const g = $('#notesGrid');
+    const total = notes.reduce((s, n) => s + todoCount(n), 0);
+    $('#notesReview').classList.toggle('hidden', !total);
+    $('#notesReview').textContent = `Réviser (${total})`;
     if (!notes.length) {
-      g.innerHTML = '<div class="notes-empty">Aucune note pour l\'instant.<br>Crée ta première note, par exemple « Ouverture française ».</div>';
+      g.innerHTML = '<div class="notes-empty">Aucune note pour l\'instant.<br>Crée ta première note, par exemple « Ouverture française », ou importe un PGN annoté.</div>';
       return;
     }
-    g.innerHTML = notes
-      .slice()
-      .sort((a, b) => b.updated - a.updated)
-      .map((n) => `<button class="note-card" data-id="${esc(n.id)}">${miniBoard(previewFen(n), n.side === 'b')}<b>${esc(n.name)}</b><span>${countMoves(n.root)} coups enregistrés</span></button>`)
+    const title = (side, first) => {
+      if (first === null) return 'Plusieurs premiers coups, ou note vide';
+      return side === 'b' ? `Contre 1. ${san(first)}` : `Je commence par 1. ${san(first)}`;
+    };
+    g.innerHTML = classify(notes.slice().sort((a, b) => b.updated - a.updated))
+      .map(
+        (s) => `<section class="rep-side"><h2>${s.side === 'w' ? 'Avec les Blancs' : 'Avec les Noirs'}</h2>
+        ${s.groups.map((x) => `<h3>${title(s.side, x.san)}</h3><div class="notes-grid">${x.notes.map(noteCard).join('')}</div>`).join('')}
+        ${s.missing.length ? `<p class="muted small">Pas encore de réponse notée contre ${s.missing.map((m) => `1. ${san(m)}`).join(', ')}.</p>` : ''}</section>`,
+      )
       .join('');
   }
+  $('#notesReview').onclick = () => {
+    const n = nextNote();
+    if (!n) return;
+    openNote(n.id);
+    trainStart();
+  };
 
   function showHome() {
     note = null;
@@ -129,22 +179,45 @@ export function initNotes() {
 
   $('#notesNew').onclick = () => {
     $('#noteName').value = '';
+    $('#notePgn').value = '';
+    $('#noteError').textContent = '';
     $('#noteDialog').showModal();
     $('#noteName').focus();
   };
   $('#noteCancel').onclick = () => $('#noteDialog').close();
+  $('#notePgnFile').onchange = async (e) => {
+    const f = e.target.files[0];
+    e.target.value = '';
+    if (f) $('#notePgn').value = await f.text();
+  };
   const create = () => {
     const name = $('#noteName').value.trim();
-    if (!name) {
+    const pgn = $('#notePgn').value.trim();
+    const side = $('#noteSide').value;
+    if (!name && !pgn) {
       $('#noteName').focus();
       return;
     }
-    const n = { id: uid(), name, side: $('#noteSide').value, created: Date.now(), updated: Date.now(), root: newRoot() };
-    const r = attempt(() => saveNote(storage, n));
-    if (!r) return;
-    notes = r.notes;
+    let made = { notes: [{ id: uid(), name, side, created: Date.now(), updated: Date.now(), root: newRoot() }], skipped: 0 };
+    if (pgn) {
+      try {
+        made = notesFromPgn(pgn, { name, side });
+      } catch (e) {
+        $('#noteError').textContent = `PGN non importé, ${e.message}. Rien n'a été enregistré.`;
+        return;
+      }
+      if (!made.notes.length) {
+        $('#noteError').textContent = made.skipped ? 'Ce PGN est vide ou part d\'une autre position que le début de partie : je ne sais pas encore l\'importer.' : 'Aucun coup trouvé dans ce texte.';
+        return;
+      }
+    }
+    const saved = attempt(() => addNotes(storage, made.notes));
+    if (!saved) return;
+    notes = saved;
     $('#noteDialog').close();
-    openNote(n.id);
+    if (made.notes.length === 1) openNote(made.notes[0].id);
+    else renderHome();
+    if (made.skipped) alert(`${plural(made.notes.length, 'note importée', 'notes importées')}. ${plural(made.skipped, 'partie ignorée', 'parties ignorées')} (vide ou position de départ différente).`);
   };
   $('#noteCreate').onclick = create;
   $('#noteName').onkeydown = (e) => {
@@ -177,11 +250,23 @@ export function initNotes() {
     board.setHighlight(path.length > 1 ? { from: c.uci.slice(0, 2), to: c.uci.slice(2, 4) } : null);
     board.setHints(sel ? sel.sq : null, sel ? sel.targets : []);
     // Pendant la révision, les flèches donneraient la réponse.
-    board.setArrows(...(train ? [[], []] : boardMarks(c)));
+    board.setArrows(...(train ? [trainArrows(), []] : marksAt(c)));
+    $('#neNav').classList.toggle('hidden', !!train);
     renderPen();
     renderComment();
+    renderSuites();
     renderMoves();
     renderTrain();
+  }
+
+  // Flèches dessinées, plus une flèche grise par suite quand il y en a plusieurs.
+  function marksAt(c) {
+    const [arrows, circles] = boardMarks(c);
+    if (!showBranches || c.children.length < 2) return [arrows, circles];
+    const branches = c.children
+      .map((k) => ({ from: k.uci.slice(0, 2), to: k.uci.slice(2, 4), color: BRANCH_COLOR }))
+      .filter((b) => !arrows.some((a) => a.from === b.from && a.to === b.to));
+    return [[...branches, ...arrows], circles];
   }
 
   function attach() {
@@ -200,7 +285,7 @@ export function initNotes() {
       },
       onMarkPreview: (mark) => {
         if (train) return;
-        const [arrows, circles] = boardMarks(cur());
+        const [arrows, circles] = marksAt(cur());
         board.setArrows(mark ? [...arrows, mark] : arrows, circles);
       },
       drawColor: () => (pen && !train ? MARK_COLORS[pen] : null),
@@ -228,7 +313,8 @@ export function initNotes() {
       (pen
         ? `<span class="draw-tools">${['Y', 'R', 'B'].map((c) => `<button data-pen="${c}" data-color="${c}" style="--c:${MARK_COLORS[c]}" aria-pressed="${pen === c}" aria-label="${MARK_NAMES[c]}"></button>`).join('')}</span>`
         : '') +
-      (hasMarks(cur()) ? '<button data-pen="clear">Effacer les flèches</button>' : '');
+      (hasMarks(cur()) ? '<button data-pen="clear">Effacer les flèches</button>' : '') +
+      `<button data-pen="branches" class="${showBranches ? 'on' : ''}" aria-pressed="${showBranches}" title="Une flèche grise par suite, quand il y en a plusieurs">Flèches des suites</button>`;
   }
   $('#nePen').onclick = (e) => {
     const b = e.target.closest('button[data-pen]');
@@ -237,6 +323,11 @@ export function initNotes() {
     if (k === 'clear') {
       clearMarks(cur());
       save();
+    } else if (k === 'branches') {
+      showBranches = !showBranches;
+      try {
+        storage.setItem(BRANCH_KEY, showBranches ? '1' : '0');
+      } catch {} // simple préférence d'affichage
     } else if (k === 'toggle') pen = pen ? null : 'Y';
     else pen = k;
     sel = null;
@@ -316,6 +407,14 @@ export function initNotes() {
     if (/^(TEXTAREA|INPUT|SELECT)$/.test(e.target.tagName)) return;
     if (e.key === 'ArrowRight') nav('next');
     else if (e.key === 'ArrowLeft') nav('prev');
+    else if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && !train && path.length > 1) {
+      // Haut et bas : passer d'une variante à l'autre au même endroit.
+      const list = path[path.length - 2].children;
+      if (list.length < 2) return;
+      e.preventDefault();
+      const i = list.indexOf(cur()) + (e.key === 'ArrowDown' ? 1 : -1);
+      go([...path.slice(0, -1), list[(i + list.length) % list.length]]);
+    }
   });
 
   /* ---------- Commentaire du coup courant ---------- */
@@ -324,19 +423,19 @@ export function initNotes() {
     const idx = path.length - 1;
     const el = $('#neComment');
     if (train) {
-      el.innerHTML = '<h3>Révision</h3><p class="muted">Les commentaires sont masqués pendant la révision.</p>';
+      const said = train.said.filter((n) => (n.comment || '').trim());
+      el.innerHTML =
+        '<h3>Tes notes</h3>' +
+        (said.length
+          ? said.map((n) => `<p class="tr-said"><b>${san(n.san)}${esc(n.nag || '')}</b> ${esc(n.comment.trim())}</p>`).join('')
+          : `<p class="muted">${train.said.length ? 'Pas de commentaire sur ce coup.' : 'Le commentaire d\'un coup s\'affiche après ta réponse.'}</p>`);
       return;
     }
-    const title = idx === 0 ? 'Position de départ' : `${idx % 2 === 1 ? (idx + 1) / 2 + '.' : idx / 2 + '...'} ${esc(c.san)}${c.nag ? esc(c.nag) : ''}`;
+    const title = idx === 0 ? 'Position de départ' : `${moveNumber(idx - 1)} ${san(c.san)}${esc(c.nag || '')}`;
     let h = `<div class="ne-head"><b>${title}</b></div>`;
     h += `<textarea id="neText" placeholder="${idx === 0 ? 'Idée générale de cette note : plan, pièges, pourquoi cette ouverture...' : 'Écris ici pourquoi ce coup, l\'idée, le piège, le plan suivant...'}">${esc(c.comment)}</textarea>`;
     if (idx > 0) {
       h += '<div class="annots">' + ANNOTS.map((a) => `<button data-nag="${a}" class="${c.nag === a ? 'on' : ''}" title="Annotation">${a}</button>`).join('') + '</div>';
-    }
-    if (c.children.length) {
-      h += '<p class="muted small" style="margin:12px 0 4px">Suites enregistrées ici</p><div class="annots">' + c.children.map((k, i) => `<button data-child="${esc(k.id)}">${esc(k.san)}${k.nag ? esc(k.nag) : ''}${i === 0 ? '' : ' (variante)'}</button>`).join('') + '</div>';
-    } else if (idx > 0) {
-      h += '<p class="muted small" style="margin:12px 0 0">Aucune suite enregistrée : joue un coup sur l\'échiquier pour continuer la ligne.</p>';
     }
     if (idx > 0) {
       h += '<div class="actions">';
@@ -351,8 +450,7 @@ export function initNotes() {
     if (e.target.id !== 'neText') return;
     cur().comment = e.target.value;
     save();
-    const b = document.querySelector(`.nm[data-id="${CSS.escape(cur().id)}"]`);
-    if (b) b.classList.toggle('has', !!cur().comment.trim());
+    renderMoves();
   });
   $('#neComment').addEventListener('click', (e) => {
     const b = e.target.closest('button');
@@ -362,8 +460,6 @@ export function initNotes() {
       c.nag = c.nag === b.dataset.nag ? '' : b.dataset.nag;
       save();
       refresh(false);
-    } else if (b.dataset.child) {
-      go([...path, c.children.find((k) => k.id === b.dataset.child)], 'fwd');
     } else if (b.dataset.act === 'promote') {
       const parent = path[path.length - 2];
       parent.children = [c, ...parent.children.filter((k) => k !== c)];
@@ -378,10 +474,49 @@ export function initNotes() {
     }
   });
 
+  /* ---------- Suites possibles à cette position ---------- */
+  function renderSuites() {
+    const el = $('#neSuites');
+    el.classList.toggle('hidden', !!train);
+    if (train) return;
+    const c = cur();
+    const mine = turnOf(c) === note.side;
+    const num = moveNumber(path.length - 1);
+    let h = `<h3>${mine ? 'Je joue' : "Si l'adversaire joue"}</h3>`;
+    h += c.children
+      .map((k) => {
+        const reply = !mine && k.children.length ? `je réponds ${k.children.map((r) => san(r.san)).join(' ou ')}` : !mine ? 'pas encore de réponse' : '';
+        const name = bookReady ? openingName([k.fen]) : null;
+        const text = excerpt(k.comment, 110);
+        const lines = countLines(k);
+        return `<button class="suite" data-child="${esc(k.id)}"><b>${num} ${san(k.san)}${esc(k.nag || '')}</b><span class="su-reply">${reply}</span>${name ? `<span class="su-name">${esc(name.name)}</span>` : ''}${text ? `<span class="su-text">${esc(text)}</span>` : ''}${lines > 1 ? `<span class="su-name">${lines} variantes</span>` : ''}</button>`;
+      })
+      .join('');
+    if (!c.children.length) h += '<p class="muted small">Aucune suite notée : joue un coup sur l\'échiquier pour en ajouter une.</p>';
+    // Théorie absente de la note : surtout utile pour les coups adverses non prévus.
+    const known = bookReady && (!mine || !c.children.length) ? bookMoves(c.fen).filter((m) => !c.children.some((k) => k.san === m.san)).slice(0, 5) : [];
+    if (known.length) {
+      h += `<p class="muted small">${mine ? 'Coups de théorie, à toucher pour ajouter' : 'Coups adverses connus, pas encore dans ta note'}</p><div class="annots">${known.map((m) => `<button data-add="${m.from}${m.to}" title="${esc(m.name || '')}">+ ${san(m.san)}</button>`).join('')}</div>`;
+    }
+    el.innerHTML = h;
+  }
+  $('#neSuites').onclick = (e) => {
+    const b = e.target.closest('button');
+    if (!b || train) return;
+    if (b.dataset.child) go([...path, cur().children.find((k) => k.id === b.dataset.child)], 'fwd');
+    else if (b.dataset.add) play(b.dataset.add.slice(0, 2), b.dataset.add.slice(2, 4));
+  };
+  loadBook().then((ok) => {
+    bookReady = !!ok;
+    if (!ok || $('#tab-notes').classList.contains('hidden')) return;
+    if (note) renderSuites();
+    else renderHome();
+  });
+
   /* ---------- Arbre des coups ---------- */
   function mv(node, ply, forceNum) {
     const num = ply % 2 === 0 ? `<span class="nnum">${ply / 2 + 1}.</span>` : forceNum ? `<span class="nnum">${(ply - 1) / 2 + 1}...</span>` : '';
-    return `${num}<button class="nm${node === cur() ? ' on' : ''}${node.comment && node.comment.trim() ? ' has' : ''}" data-id="${esc(node.id)}">${esc(node.san)}${node.nag ? esc(node.nag) : ''}</button> `;
+    return `${num}<button class="nm${node === cur() ? ' on' : ''}" data-id="${esc(node.id)}">${san(node.san)}${esc(node.nag || '')}</button> ${node.comment && node.comment.trim() ? `<span class="ncm">${esc(excerpt(node.comment, 90))}</span> ` : ''}`;
   }
   function seq(parent, ply, forceNum) {
     if (!parent.children.length) return '';
@@ -398,7 +533,7 @@ export function initNotes() {
     }
     const root = note.root;
     el.innerHTML =
-      `<button class="nm${cur() === root ? ' on' : ''}${root.comment && root.comment.trim() ? ' has' : ''}" data-id="root">Départ</button> ` +
+      `<button class="nm${cur() === root ? ' on' : ''}" data-id="root">Départ</button> ` +
       (seq(root, 0, false) || '<span class="muted">Joue ton premier coup sur l\'échiquier.</span>');
     const on = el.querySelector('.nm.on');
     if (on) {
@@ -423,69 +558,136 @@ export function initNotes() {
   };
 
   /* ---------- Révision ---------- */
+  // Chaque position où c'est à moi de jouer est une carte. La séance passe par toutes les variantes de
+  // l'adversaire, sans hasard, et chaque carte revient après 1, 3, 7, 21 puis 60 jours (training/review.js).
+  const turnOf = (n) => n.fen.split(' ')[1];
+  const trainButton = (act, label, cls = '') => `<button data-tr="${act}"${cls ? ` class="${cls}"` : ''}>${label}</button>`;
+
+  // keys : positions à demander ; par défaut celles à revoir puis les nouvelles, ou toutes si la note est à jour.
+  function trainStart(keys = null) {
+    const all = [...positions(note.root, note.side).keys()];
+    if (!all.length) return alert(`Ajoute d'abord quelques coups à cette note, dont un coup des ${note.side === 'w' ? 'Blancs' : 'Noirs'}.`);
+    if (!keys) {
+      const { due, fresh } = todoOf(note);
+      keys = due.length + fresh.length ? [...due, ...fresh] : all;
+    }
+    const todo = keys.slice(0, SESSION_MAX);
+    train = { todo: new Set(todo), total: todo.length, retry: new Set(), graded: new Set(), failed: 0, said: [], state: '', msg: '', wait: true, reveal: false, done: false };
+    sel = null;
+    trainNext(null);
+    $('#noteBoard').scrollIntoView({ block: 'nearest' });
+  }
+
+  // Amène la prochaine position à l'écran. from : trajet que l'on vient de jouer, pour rester dans la ligne.
+  function trainNext(from) {
+    const t = train;
+    if (!t.todo.size && t.retry.size) {
+      t.todo = t.retry;
+      t.retry = new Set();
+      from = null;
+    }
+    const trail = nextTrail(note.root, note.side, t.todo, from);
+    if (!trail) {
+      t.done = true;
+      t.state = 'good';
+      const good = t.total - t.failed;
+      t.msg = `<b>Séance terminée : ${good} sur ${t.total} du premier coup.</b>${t.failed ? ` ${t.failed > 1 ? 'Les positions ratées reviennent' : 'La position ratée revient'} demain.` : ''}`;
+      return refresh(false);
+    }
+    const jump = !from || trail.length !== from.length + 1;
+    path = trail;
+    t.wait = false;
+    t.reveal = false;
+    t.state = '';
+    const last = cur();
+    t.msg = trail.length === 1 ? 'À toi de jouer le premier coup.' : `${jump ? 'Position' : "L'adversaire a joué"} : <b>${san(lineText(trail))}</b>. À toi.`;
+    refresh(!!last.uci, last.uci ? { from: last.uci.slice(0, 2), to: last.uci.slice(2, 4) } : null);
+  }
+
+  function grade(ok) {
+    const key = keyOf(cur());
+    const t = train;
+    if (!ok) t.retry.add(key);
+    if (t.graded.has(key)) return;
+    t.graded.add(key);
+    if (!ok) t.failed++;
+    const before = (review[note.id] || {})[key];
+    // Revoir une position en avance ne repousse pas son échéance ; la rater la ramène à demain.
+    if (ok && before && (before.done || before.due > dayOf())) return;
+    review = attempt(() => saveProgress(storage, note.id, key, schedule(before, ok, dayOf()))) || review;
+  }
+
+  function trainArrows() {
+    if (!train.reveal || train.done) return [];
+    return answers(note.root, path).map(({ child }) => ({ from: child.uci.slice(0, 2), to: child.uci.slice(2, 4), color: MARK_COLORS.G }));
+  }
+
+  function showAnswer(intro) {
+    grade(false);
+    train.reveal = true;
+    train.state = 'bad';
+    train.msg = `${intro}Ta note dit <b>${answers(note.root, path).map((x) => san(x.child.san)).join(' ou ')}</b>. Joue-le pour continuer.`;
+    refresh(false);
+  }
+
+  function trainMove(c, m, uci) {
+    const t = train;
+    if (t.done || t.wait) return;
+    const hit = answers(note.root, path).find((x) => x.child.uci === uci);
+    if (!hit) return showAnswer(`${san(m.san)} n'est pas dans ta note. `);
+    if (!t.reveal) grade(true);
+    t.todo.delete(keyOf(c));
+    // Le coup adverse peut annoncer la réponse dans son commentaire : on ne le montre que maintenant.
+    t.said = [...(c.uci ? [c] : []), hit.child];
+    t.wait = true;
+    t.reveal = false;
+    t.state = 'good';
+    t.msg = 'Correct !';
+    path = [...hit.trail, hit.child];
+    refresh(true, { from: m.from, to: m.to });
+    setTimeout(() => train === t && trainNext(path), 800);
+  }
+
   function renderTrain() {
     const el = $('#neTrainBar');
     el.classList.toggle('hidden', !train);
     $('#neTrain').textContent = train ? 'Arrêter la révision' : 'Réviser cette note';
+    const below = !train && path.length > 1 ? positions(note.root, note.side, path).size : 0;
+    $('#neTrainHere').classList.toggle('hidden', !below);
     if (!train) return;
-    el.className = 'train' + (train.state ? ' ' + train.state : '');
-    el.innerHTML = train.msg;
+    const t = train;
+    el.className = 'train' + (t.state ? ' ' + t.state : '');
+    let tools = '';
+    if (t.done) {
+      const left = todoCount(note);
+      const other = nextNote(note.id);
+      if (left) tools += trainButton('more', `Continuer cette note (${left})`, 'primary');
+      if (other) tools += trainButton('next', `Continuer avec « ${esc(other.name)} »`, left ? '' : 'primary');
+      if (!left) tools += trainButton('again', 'Tout revoir');
+    } else if (!t.wait && !t.reveal) tools = trainButton('hint', 'Indice') + trainButton('answer', 'Voir la réponse');
+    el.innerHTML = `<div class="tr-row"><span>${t.msg}</span>${t.done ? '' : `<span class="muted small">${t.graded.size} / ${t.total}</span>`}</div>${tools ? `<div class="annots">${tools}</div>` : ''}`;
   }
-  const turnOf = (n) => n.fen.split(' ')[1];
-  function trainStart(from = [note.root]) {
-    if (!note.root.children.length) return alert('Ajoute d\'abord quelques coups à cette note.');
-    train = { msg: '', state: '' };
-    path = from;
-    sel = null;
-    refresh(false);
-    trainAdvance();
-  }
-  // L'adversaire joue un coup de la note ; sinon c'est à toi.
-  function trainAdvance() {
-    const c = cur();
-    if (!c.children.length) {
-      train.msg = '<b>Ligne terminée, bravo !</b> Clique sur « Arrêter la révision » ou sur « Réviser » pour recommencer.';
-      train.state = 'good';
-      train.done = true;
-      return refresh(false);
+  $('#neTrainBar').onclick = (e) => {
+    const b = e.target.closest('button[data-tr]');
+    if (!b || !train) return;
+    const act = b.dataset.tr;
+    if (act === 'hint') board.setHints(answers(note.root, path)[0].child.uci.slice(0, 2), []);
+    else if (act === 'answer') showAnswer('');
+    else if (act === 'more' || act === 'again') trainStart();
+    else if (act === 'next') {
+      const n = nextNote(note.id);
+      if (!n) return;
+      openNote(n.id);
+      trainStart();
     }
-    if (turnOf(c) === note.side) {
-      train.msg = 'À toi de jouer : retrouve le coup de ta note.';
-      train.state = '';
-      return refresh(false);
-    }
-    train.msg = 'Ton adversaire joue...';
-    train.state = '';
-    refresh(false);
-    const k = c.children[Math.floor(Math.random() * c.children.length)];
-    setTimeout(() => {
-      if (!train) return;
-      path.push(k);
-      refresh(true, { from: k.uci.slice(0, 2), to: k.uci.slice(2, 4) });
-      trainAdvance();
-    }, 650);
-  }
-  function trainMove(c, m, uci) {
-    if (train.done || turnOf(c) !== note.side) return;
-    const k = c.children.find((x) => x.uci === uci);
-    if (k) {
-      path.push(k);
-      refresh(true, { from: m.from, to: m.to });
-      train.msg = 'Correct !';
-      train.state = 'good';
-      setTimeout(() => train && trainAdvance(), 450);
-    } else {
-      train.msg = `Ce coup n'est pas dans ta note. Attendu : <b>${c.children.map((x) => esc(x.san)).join(' ou ')}</b>. Réessaie.`;
-      train.state = 'bad';
-      refresh(false);
-    }
-  }
+  };
   $('#neTrain').onclick = () => {
     if (train) {
       train = null;
       refresh(false);
     } else trainStart();
   };
+  $('#neTrainHere').onclick = () => trainStart([...positions(note.root, note.side, path).keys()]);
 
   /* ---------- Actions sur la note ---------- */
   $('#neBack').onclick = showHome;
@@ -519,32 +721,11 @@ export function initNotes() {
   };
   const fileName = (s) => s.replace(/[^\p{L}\p{N} _-]+/gu, '').trim().replace(/\s+/g, '-') || 'note';
 
-  function pgnComment(n) {
-    const parts = [pgnMarks(n), (n.comment || '').trim().replace(/[{}]/g, '').replace(/\s+/g, ' ')].filter(Boolean);
-    return parts.length ? `{${parts.join(' ')}}` : '';
-  }
-  function pgnSeq(parent, ply, forceNum) {
-    if (!parent.children.length) return '';
-    const [main, ...alts] = parent.children;
-    const one = (n, force) => {
-      const num = ply % 2 === 0 ? `${ply / 2 + 1}. ` : force ? `${(ply - 1) / 2 + 1}... ` : '';
-      const cm = pgnComment(n);
-      return `${num}${n.san}${n.nag ? ' $' + NAG[n.nag] : ''}${cm ? ' ' + cm : ''} `;
-    };
-    let s = one(main, forceNum);
-    for (const a of alts) s += `(${one(a, true)}${pgnSeq(a, ply + 1, false)}) `;
-    return s + pgnSeq(main, ply + 1, alts.length > 0);
-  }
-  $('#neExport').onclick = () => {
-    const r = note.root;
-    const cm = pgnComment(r) ? pgnComment(r) + ' ' : '';
-    const pgn = `[Event "${note.name.replace(/"/g, "'")}"]\n[Result "*"]\n\n${cm}${pgnSeq(r, 0, false)}*\n`;
-    download(fileName(note.name) + '.pgn', pgn, 'application/x-chess-pgn');
-  };
+  $('#neExport').onclick = () => download(fileName(note.name) + '.pgn', toPgn(note), 'application/x-chess-pgn');
 
   $('#notesBackup').onclick = () => {
     if (!notes.length) return alert('Aucune note à sauvegarder.');
-    download('mes-notes-echecs.json', JSON.stringify({ version: 1, notes }, null, 1), 'application/json');
+    download('mes-notes-echecs.json', JSON.stringify({ version: 1, notes, review }, null, 1), 'application/json');
   };
   $('#notesRestore').onclick = () => $('#notesFile').click();
   $('#notesFile').onchange = async (e) => {
@@ -562,6 +743,7 @@ export function initNotes() {
       );
     }
     notes = r.notes;
+    review = loadReview(storage);
     renderHome();
     alert(`${r.count} note(s) restaurée(s).`);
   };
@@ -575,21 +757,13 @@ export function initNotes() {
       if (note) refresh(false);
       else showHome();
     },
-    // Ouvre une note et lance la révision à la position donnée (clé epdKey), ou au début si elle n'y est plus.
+    // Ouvre une note et lance la révision à la position donnée (clé epdKey), ou de toute la note si elle n'y est plus.
     reviewAt(id, key) {
       notes = loadNotes(storage);
       openNote(id);
       if (!note) return;
-      const find = (trail) => {
-        const n = trail[trail.length - 1];
-        if (n.children.length && epdKey(n.fen) === key) return trail;
-        for (const k of n.children) {
-          const r = find([...trail, k]);
-          if (r) return r;
-        }
-        return null;
-      };
-      trainStart(find([note.root]) || [note.root]);
+      const at = positions(note.root, note.side).get(key);
+      trainStart(at ? [...positions(note.root, note.side, at).keys()] : null);
     },
   };
 }

@@ -59,6 +59,13 @@ La dernière partie ouverte, le coup affiché, la variante en cours et l'orienta
 
 Dans une note d'étude, les flèches et cercles sont enregistrés avec le coup, inclus dans la sauvegarde et exportés en PGN (`%cal`, `%csl`, lus par Lichess et ChessBase). Ils sont cachés pendant la révision.
 
+### Notes : répertoire d'ouvertures
+
+- **Classement** : par camp, puis par premier coup (« Avec les Noirs, contre 1. e4 »), calculé à partir des coups de chaque note.
+- **Suites** : à chaque position, la carte « Si l'adversaire joue » liste les réponses notées, ce que je réponds et le début du commentaire. Elle propose aussi les coups de théorie absents de la note. Une flèche grise par suite apparaît sur l'échiquier quand il y en a plusieurs.
+- **Révision** : chaque position où c'est à moi de jouer est une carte. Une séance (20 positions au plus) passe par toutes les variantes ; une position réussie revient après 1, 3, 7, 21 puis 60 jours, une position ratée le lendemain. La progression est rangée à part des notes (`chess-notes-review-v1`).
+- **PGN annoté** : import et export avec variantes, commentaires, annotations, flèches et cercles. Une étude Lichess donne une note par chapitre ; les chapitres qui ne partent pas de la position initiale sont ignorés.
+
 ## Ouvertures
 
 La carte « Ouverture » donne le nom de l'ouverture et les suites connues de la théorie, sans compte ni réseau (base Lichess embarquée, CC0).
@@ -130,6 +137,7 @@ Pour utiliser la version complète (94 Mo, plus lente à charger) : copie `stock
 - `src/book.js`, `src/book-data.js` : théorie d'ouverture (`book-data.js` est généré par `scripts/build-book.mjs`)
 - `src/history.js` : répétitions de position (une partie nulle par répétition finit à 0.0)
 - `src/notes-store.js` : enregistrement des notes (plusieurs onglets, restauration d'un fichier)
+- `src/repertoire.js`, `src/notes-pgn.js` : classement, suites et positions à réviser ; PGN annoté
 - `src/training/` : exercices (`scan.js` tri des parties, `motifs.js` motifs d'erreur, `openings.js` lien avec les notes, `review.js` calendrier et séance, `bank.js` problèmes Lichess, `store.js` stockage, `ui.js` écran)
 - `src/evalcache.js` : mémoire des évaluations (navigateur)
 - `src/import-api.js` : import par pseudo (Chess.com, Lichess)

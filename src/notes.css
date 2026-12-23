@@ -1,0 +1,22 @@
+/* Notes : répertoire, suites d'une position, révision. */
+.rep-side { margin-bottom: 26px; }
+.rep-side h2 { margin: 0 0 4px; font-weight: 500; font-size: 20px; }
+.rep-side h3 { margin: 14px 0 10px; font-size: 14px; font-weight: 600; color: var(--muted); }
+.nc-line { font-variant-numeric: tabular-nums; }
+.note-card .nc-due.todo { color: var(--accent); font-weight: 600; }
+
+.suite { display: grid; grid-template-columns: auto 1fr; gap: 2px 12px; width: 100%; text-align: left; margin-bottom: 8px; padding: 10px 12px; }
+.suite b { font-size: 16px; }
+.suite .su-reply { align-self: center; }
+.suite .su-text, .suite .su-name { grid-column: 1 / -1; font-size: 13px; }
+.suite .su-name { color: var(--muted); }
+#neSuites p { margin: 10px 0 0; }
+
+.ne-moves .ncm { color: var(--muted); font-size: 13px; }
+.pen [data-pen="branches"] { padding: 6px 12px; font-size: 13px; }
+.pen [data-pen="branches"].on { border-color: var(--accent); }
+
+.tr-row { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; }
+.tr-row .small { flex: none; }
+.tr-said { margin: 0 0 8px; white-space: pre-line; line-height: 1.5; }
+#notePgn { margin-top: 6px; }
