@@ -237,6 +237,7 @@ function analyzeVariation(V) {
   getEngine()
     .then((eng) =>
       runAnalysis(V, eng, Math.min(state.depth, 16), {
+        urgent: true,
         shouldStop: () => V.run !== id || state.variation !== V,
         onStep: () => {
           if (V.run !== id) return;

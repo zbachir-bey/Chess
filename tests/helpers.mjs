@@ -2,8 +2,8 @@ import { after } from 'node:test';
 import { parsePgn, runAnalysis } from '../src/analysis.js';
 import { startNodeEngine } from '../scripts/node-engine.mjs';
 
-// Le paquet stockfish n'accepte qu'un moteur par processus : les tests d'un fichier le partagent.
-const engine = startNodeEngine();
+// Les tests d'un fichier partagent les mêmes moteurs.
+export const engine = startNodeEngine();
 after(() => engine.stop());
 
 export async function analyse(pgn, depth = 12) {

@@ -36,7 +36,11 @@ export function toWhiteRecord(raw, fen) {
 // ligne ({ cp, best, pv, depth }, toujours du point de vue des Blancs), ou null s'il n'y a qu'un seul
 // coup légal. history ({ start, moves }) rejoue les coups précédents, pour que le moteur connaisse
 // les répétitions.
-export function searchPosition(send, subscribe, fen, depth, multipv = 1, history = null) {
+// Le moteur oublie tout avant chaque recherche : le résultat ne dépend alors que de la position, pas de
+// l'ordre des recherches ni du nombre de moteurs. Une même partie reçoit donc les mêmes notes partout.
+// nodes : plafond de positions explorées, pour qu'une position compliquée ne bloque pas l'analyse. Il
+// se compte en positions et non en secondes, pour donner le même résultat sur un appareil lent.
+export function searchPosition(send, subscribe, fen, depth, multipv = 1, history = null, { nodes } = {}) {
   return new Promise((resolve) => {
     const lines = new Map(); // numéro de ligne -> dernière info reçue
     const off = subscribe((line) => {
@@ -46,8 +50,9 @@ export function searchPosition(send, subscribe, fen, depth, multipv = 1, history
       } else if (line.startsWith('bestmove')) {
         off();
         const mv = line.split(/\s+/)[1];
-        const best = mv && mv !== '(none)' ? mv : null;
         const first = lines.get(1) || { kind: 'cp', value: 0, pv: [], depth: 0 };
+        // Recherche plafonnée : le dernier coup annoncé peut ne pas correspondre au score affiché.
+        const best = first.pv[0] || (mv && mv !== '(none)' ? mv : null);
         const rec = toWhiteRecord({ ...first, best }, fen);
         if (multipv > 1) {
           const second = lines.get(2);
@@ -56,8 +61,9 @@ export function searchPosition(send, subscribe, fen, depth, multipv = 1, history
         resolve(rec);
       }
     });
+    send('ucinewgame');
     send('setoption name MultiPV value ' + multipv);
     send('position fen ' + (history ? `${history.start} moves ${history.moves.join(' ')}` : fen));
-    send('go depth ' + depth);
+    send('go depth ' + depth + (nodes ? ' nodes ' + nodes : ''));
   });
 }

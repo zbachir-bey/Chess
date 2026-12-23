@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { Chess } from 'chess.js';
 import { classifyMove } from '../src/classify.js';
 import { historyAt } from '../src/history.js';
-import { analyse, fromFen } from './helpers.mjs';
+import { analyse, engine, fromFen } from './helpers.mjs';
 
 test('une tour perdue sur une fourchette n\'est pas un sacrifice brillant', async () => {
   for (const [fen, kings] of [
@@ -66,4 +66,12 @@ test('mat court manqué et reprise simple', () => {
   const opts = { gap: 40, other: { win: 10, losesMaterial: false } };
   assert.equal(classifyMove(m, best, { cp: 50, pv: [] }, opts).cls, 'great');
   assert.equal(classifyMove(m, best, { cp: 50, pv: [] }, { ...opts, recapture: true }).cls, 'best');
+});
+
+test('une position reçoit la même évaluation quel que soit l\'ordre des recherches', async () => {
+  const fen = 'r1bqkbnr/pppp1ppp/2n5/4p3/2B1P3/5N2/PPPP1PPP/RNBQK2R b KQkq - 3 3';
+  const first = await engine.evaluate(fen, 10);
+  await Promise.all(['8/8/8/4k3/8/8/4P3/4K3 w - - 0 1', '6k1/5ppp/8/8/8/8/3Q1PPP/6K1 w - - 0 1'].map((f) => engine.evaluate(f, 10)));
+  const again = await Promise.all([1, 2, 3, 4].map(() => engine.evaluate(fen, 10)));
+  for (const r of again) assert.deepEqual(r, first);
 });

@@ -81,6 +81,8 @@ Dans « Importer un PGN », choisir Chess.com ou Lichess et saisir son pseudo r�
 
 ## Rapidité
 
+Plusieurs moteurs tournent en parallèle, un par position : jusqu'à 6 sur ordinateur et 3 sur téléphone, selon le nombre de cœurs. Le moteur oublie tout entre deux recherches, donc une même partie reçoit les mêmes notes sur tous les appareils. Les revérifications sont plafonnées à 1 million de positions explorées (`RECHECK_NODES` dans `src/analysis.js`), pour qu'une seule position compliquée ne bloque pas l'analyse.
+
 Chaque évaluation est mémorisée dans le navigateur (IndexedDB) : une partie déjà analysée, ou une ouverture déjà vue, ne se recalcule pas, même après avoir fermé la page. Les résultats s'affichent coup par coup pendant l'analyse, et importer une autre partie interrompt tout de suite la recherche en cours.
 
 ## Précision de l'analyse
@@ -92,6 +94,7 @@ Pour utiliser la version complète (94 Mo, plus lente à charger) : copie `stock
 ## Structure
 
 - `src/engine.js`, `src/uci.js` : Stockfish dans un Worker (protocole UCI), avec solutions de repli
+- `src/pool.js` : groupe de moteurs en parallèle, file d'attente et priorités
 - `src/engine-embedded.js`, `src/engine-data.js` : copie de Stockfish embarquée (engine-data.js est généré par `scripts/copy-engine.mjs`)
 - `scripts/inline.mjs`, `vite.single.config.js` : fabrication du fichier unique
 - `src/analysis.js` : analyse d'une partie position par position

@@ -4,7 +4,7 @@
 import { epdKey } from './book-hash.js';
 
 // À changer si le moteur change : les anciennes évaluations ne sont alors plus utilisées.
-export const ENGINE_TAG = 'sf19-lite';
+export const ENGINE_TAG = 'sf19-lite-2';
 
 const DB_NAME = 'chess-analyzer';
 const STORE = 'evals';
@@ -41,10 +41,10 @@ function openDb() {
 }
 
 // L'évaluation dépend aussi des répétitions (replay) et, vers la fin, de la règle des 50 coups.
-export const cacheKey = (fen, depth, multipv, replay = null) => {
+export const cacheKey = (fen, depth, multipv, replay = null, nodes = 0) => {
   const halfmoves = Number(fen.split(' ')[4]) || 0;
   const context = replay ? `|${epdKey(replay.start)} ${replay.moves.join(' ')}` : halfmoves >= 60 ? `|${halfmoves}` : '';
-  return `${ENGINE_TAG}|${multipv}|${depth}|${epdKey(fen)}${context}`;
+  return `${ENGINE_TAG}|${multipv}|${depth}${nodes ? `n${nodes}` : ''}|${epdKey(fen)}${context}`;
 };
 
 export async function cacheGet(key) {

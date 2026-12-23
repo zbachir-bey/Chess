@@ -1,19 +1,19 @@
-// Stockfish en ligne de commande (scripts et tests), avec la même interface que src/engine.js.
-import { createRequire } from 'node:module';
-import { searchPosition } from '../src/uci.js';
+// Stockfish en ligne de commande (scripts et tests), avec le même groupe de moteurs que le site.
+import { Worker } from 'node:worker_threads';
+import { availableParallelism } from 'node:os';
+import { Engine } from '../src/engine.js';
+import { EnginePool, poolSize } from '../src/pool.js';
 
-export function startNodeEngine() {
-  const listeners = new Set();
-  const sf = createRequire(import.meta.url)('stockfish')('lite-single', (line) => {
-    for (const l of [...listeners]) l(line);
-  });
-  const subscribe = (f) => {
-    listeners.add(f);
-    return () => listeners.delete(f);
-  };
-  sf.processCommand('uci');
-  return {
-    evaluate: (fen, depth, multipv = 1, history = null) => searchPosition((c) => sf.processCommand(c), subscribe, fen, depth, multipv, history),
-    stop: () => sf.terminate(),
-  };
+function makeNodeWorker() {
+  const w = new Worker(new URL('./node-worker.mjs', import.meta.url));
+  // Même forme que le Worker du navigateur.
+  const face = { postMessage: (m) => w.postMessage(m), terminate: () => w.terminate() };
+  w.on('message', (data) => face.onmessage && face.onmessage({ data }));
+  w.on('error', (e) => face.onerror && face.onerror(e));
+  return face;
+}
+
+export function startNodeEngine(size = poolSize({ cores: availableParallelism() })) {
+  const pool = new EnginePool(Array.from({ length: size }, () => new Engine(makeNodeWorker)));
+  return Object.assign(pool, { stop: () => pool.terminate() });
 }

@@ -1,4 +1,5 @@
 import { searchPosition } from './uci.js';
+import { EnginePool, poolSize } from './pool.js';
 
 const BASE = (import.meta.env && import.meta.env.BASE_URL) || '/';
 // Pour un moteur plus fort : copie stockfish-19-single.js/.wasm (94 Mo) dans public/stockfish
@@ -67,9 +68,8 @@ export class Engine {
     const uciok = this._waitFor((l) => l === 'uciok', ms);
     this.send('uci');
     await uciok;
-    // Table de hachage un peu plus grande que la valeur par défaut : les positions successives
-    // d'une même partie en profitent. Reste modeste pour ne pas faire souffrir un téléphone.
-    this.send('setoption name Hash value 32');
+    // Table de hachage modeste : elle est vidée avant chaque recherche, et chaque moteur a la sienne.
+    this.send('setoption name Hash value 16');
     const ready = this._waitFor((l) => l === 'readyok', ms);
     this.send('isready');
     await ready;
@@ -81,14 +81,29 @@ export class Engine {
     if (!this.dead) this.send('stop');
   }
 
+  // Si le moteur meurt pendant la recherche, on le signale au lieu d'attendre sans fin.
+  _search(...args) {
+    return new Promise((resolve, reject) => {
+      const off = this.subscribe((l) => {
+        if (l !== null) return;
+        off();
+        reject(this.dead);
+      });
+      searchPosition((c) => this.send(c), (f) => this.subscribe((l) => l !== null && f(l)), ...args).then((rec) => {
+        off();
+        resolve(rec);
+      });
+    });
+  }
+
   // Évalue une position. Retourne { cp (du point de vue des Blancs), best (uci), pv, depth }
   // et, avec multipv = 2, `alt` : la deuxième meilleure ligne.
-  evaluate(fen, depth = 14, multipv = 1, history = null) {
+  evaluate(fen, depth = 14, multipv = 1, history = null, opts = {}) {
     const run = () => {
       if (this.dead) return Promise.reject(this.dead);
       const epoch = this.epoch;
       return this.ready
-        .then(() => searchPosition((c) => this.send(c), (f) => this.subscribe((l) => l !== null && f(l)), fen, depth, multipv, history))
+        .then(() => this._search(fen, depth, multipv, history, opts))
         .then((rec) => (epoch === this.epoch ? rec : { ...rec, stale: true }));
     };
     const p = this.queue.then(run, run);
@@ -100,6 +115,7 @@ export class Engine {
 // Démarre Stockfish avec plusieurs solutions de repli :
 //  1. le fichier du moteur servi avec la page (rapide), sauf si la page est ouverte en file://
 //  2. le moteur embarqué dans la page (marche partout, même en double-clic sur le fichier HTML)
+// Renvoie un groupe de moteurs, utilisable dès que le premier est prêt : les autres le rejoignent ensuite.
 export async function startEngine(onStatus = () => {}) {
   const attempts = [];
   if (location.protocol !== 'file:') {
@@ -112,10 +128,13 @@ export async function startEngine(onStatus = () => {}) {
     onStatus('loading', name);
     let engine = null;
     try {
-      engine = new Engine(await loadFactory(), timeout);
+      const factory = await loadFactory();
+      engine = new Engine(factory, timeout);
       await engine.ready;
       onStatus('ready', name);
-      return engine;
+      const pool = new EnginePool([engine]);
+      addEngines(pool, factory, timeout);
+      return pool;
     } catch (e) {
       lastErr = e;
       if (engine) engine.terminate();
@@ -123,4 +142,24 @@ export async function startEngine(onStatus = () => {}) {
   }
   onStatus('error', lastErr && lastErr.message);
   throw lastErr || new Error('Stockfish introuvable');
+}
+
+async function addEngines(pool, factory, timeout) {
+  const size = poolSize({
+    cores: navigator.hardwareConcurrency,
+    memory: navigator.deviceMemory,
+    mobile: matchMedia('(pointer: coarse)').matches,
+  });
+  // Un par un : si l'appareil n'en supporte pas davantage, on garde ceux qui tournent déjà.
+  while (pool.size < size) {
+    let extra = null;
+    try {
+      extra = new Engine(factory, timeout);
+      await extra.ready;
+    } catch {
+      if (extra) extra.terminate();
+      return;
+    }
+    pool.add(extra);
+  }
 }
