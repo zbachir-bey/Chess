@@ -1,7 +1,7 @@
 import test, { beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { loadBook } from '../src/book.js';
-import { bookMoves, challengeOf, fetchStats, finishLogin, getToken, loginUrl, logout, openingName } from '../src/explorer.js';
+import { bookMoves, challengeOf, fetchStats, finishLogin, getToken, loginUrl, logout, needsLogin, openingName } from '../src/explorer.js';
 
 const START = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
 const memory = () => {
@@ -88,6 +88,16 @@ test('401 : le jeton refusé est oublié ; déconnexion : il est révoqué', asy
   logout(async (u, o) => void (method = o.method));
   assert.equal(method, 'DELETE');
   assert.equal(localStorage.dump(), '');
+});
+
+test('sans connexion : maîtres ouverts, niveaux fermés, et repli si Lichess ferme aussi les maîtres', async () => {
+  const other = START.replace(' w ', ' b ');
+  const s = await fetchStats(other, 'masters', { fetchFn: async (u, o) => (assert.deepEqual(o.headers, {}), reply(200, { white: 1 })()) });
+  assert.equal(s.total, 1);
+  assert.equal(needsLogin('low'), true);
+  await assert.rejects(fetchStats(other, 'low', { fetchFn: () => assert.fail('requête inutile') }), { code: 'auth' });
+  await assert.rejects(fetchStats('8/8/8/8/8/8/8/K1k5 w - - 0 1', 'masters', { fetchFn: reply(401) }), { code: 'login' });
+  assert.equal(needsLogin('masters'), true);
 });
 
 test('429 : plus aucune requête pendant une minute', async () => {

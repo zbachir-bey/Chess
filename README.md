@@ -1,6 +1,6 @@
 # Analyse d'échecs
 
-Site web ouvert à tous (ordinateur, téléphone, tablette) : on importe une partie en PGN, Stockfish l'analyse directement dans le navigateur de l'utilisateur, et chaque coup est noté comme sur Chess.com. Aucun compte obligatoire, aucun serveur à payer : l'analyse reste dans le navigateur. Seuls l'import par pseudo et les statistiques d'ouverture (facultatives) interrogent Chess.com ou Lichess.
+Site web ouvert à tous (ordinateur, téléphone, tablette) : on importe une partie en PGN, Stockfish l'analyse directement dans le navigateur de l'utilisateur, et chaque coup est noté comme sur Chess.com. Aucun compte obligatoire, aucun serveur à payer : l'analyse reste dans le navigateur. Seuls l'import par pseudo et les statistiques d'ouverture interrogent Chess.com ou Lichess.
 
 ## En ligne (GitHub Pages)
 
@@ -63,7 +63,7 @@ Dans une note d'étude, les flèches et cercles sont enregistrés avec le coup, 
 
 La carte « Ouverture » donne le nom de l'ouverture et les suites connues de la théorie, sans compte ni réseau (base Lichess embarquée, CC0).
 
-Les statistiques (nombre de parties, résultats, chez les maîtres ou par niveau) viennent de l'Opening Explorer de Lichess, qui exige un compte Lichess gratuit depuis 2026. Chaque visiteur se connecte avec le sien : OAuth 2 avec PKCE, sans aucun droit demandé. Il n'y a ni clé ni jeton dans le site ; celui du visiteur reste dans son navigateur et « Déconnecter Lichess » le révoque. Indisponible dans le fichier unique ouvert par double-clic, faute d'adresse de retour. Code : `src/explorer.js`.
+Les statistiques viennent de l'Opening Explorer de Lichess : pendant l'ouverture, la position affichée lui est envoyée. Les parties de maîtres s'affichent sans compte (constaté en décembre 2026, alors que la documentation de Lichess demande une connexion : si Lichess la rend obligatoire, la carte la propose). Les statistiques par niveau exigent un compte Lichess gratuit ; chaque visiteur se connecte avec le sien : OAuth 2 avec PKCE, sans aucun droit demandé. Il n'y a ni clé ni jeton dans le site ; celui du visiteur reste dans son navigateur et « Déconnecter Lichess » le révoque. La connexion est indisponible dans le fichier unique ouvert par double-clic, faute d'adresse de retour. Code : `src/explorer.js`.
 
 ## Notation des coups
 

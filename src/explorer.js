@@ -1,6 +1,7 @@
 // Ouvertures. Deux sources :
 // - la base embarquée (coups de théorie et leur nom), sans compte ni réseau ;
-// - l'Opening Explorer de Lichess (statistiques), qui exige une connexion Lichess depuis 2026.
+// - l'Opening Explorer de Lichess (statistiques). Sa documentation demande une connexion pour tout ;
+//   constaté le 2026-12-23 : les parties de maîtres répondent sans, les parties Lichess répondent 401.
 // La connexion suit OAuth 2 avec PKCE : aucun secret dans le site, aucun droit demandé sur le compte
 // (scope vide), et le jeton de chaque visiteur reste dans son propre navigateur.
 // Documentation : https://lichess.org/api (OAuth, Opening Explorer).
@@ -130,6 +131,9 @@ export const SOURCES = {
 };
 
 const statCache = new Map();
+let mastersClosed = false; // Lichess a refusé une demande sans connexion
+export const needsLogin = (source) => !getToken() && (source !== 'masters' || mastersClosed);
+
 let pausedUntil = 0;
 const fail = (message, code) => Object.assign(new Error(message), { code });
 
@@ -139,17 +143,21 @@ export async function fetchStats(fen, source, { signal, fetchFn = fetch, now = D
   const key = source + '|' + fen;
   if (statCache.has(key)) return statCache.get(key);
   const token = getToken();
-  if (!token) throw fail('Connecte-toi à Lichess pour voir les statistiques.', 'auth');
+  if (needsLogin(source)) throw fail('Connecte-toi à Lichess pour voir les statistiques.', 'auth');
   if (now() < pausedUntil) throw fail('Lichess demande de patienter une minute.', 'wait');
   const s = SOURCES[source];
   let r;
   try {
-    r = await fetchFn(`${EXPLORER}/${s.path}?${new URLSearchParams({ ...s.params, fen, moves: '8', topGames: '0' })}`, { signal, headers: { Authorization: `Bearer ${token}` } });
+    r = await fetchFn(`${EXPLORER}/${s.path}?${new URLSearchParams({ ...s.params, fen, moves: '8', topGames: '0' })}`, { signal, headers: token ? { Authorization: `Bearer ${token}` } : {} });
   } catch (e) {
     if (e.name === 'AbortError') throw e;
     throw fail("Impossible de joindre l'explorateur de Lichess.", 'network');
   }
   if (r.status === 401) {
+    if (!token) {
+      mastersClosed = true;
+      throw fail('Connecte-toi à Lichess pour voir les statistiques.', 'login');
+    }
     forget();
     throw fail('Ta connexion Lichess a expiré : reconnecte-toi.', 'auth');
   }

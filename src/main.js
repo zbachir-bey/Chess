@@ -12,7 +12,7 @@ import { attachBoardInput, MARK_COLORS } from './board-input.js';
 import { askPromotion, closePromotion, isPromotion } from './promotion.js';
 import { loadSession, packSession, saveSession, unpackVariation } from './session.js';
 import { loadBook } from './book.js';
-import { SOURCES, bookMoves, cachedStats, canLogin, fetchStats, finishLogin, getToken, loginUrl, logout, openingName } from './explorer.js';
+import { SOURCES, bookMoves, cachedStats, canLogin, fetchStats, finishLogin, getToken, loginUrl, logout, needsLogin, openingName } from './explorer.js';
 import { initTraining } from './training/ui.js';
 
 const EXAMPLE = `[Event "Opéra de Paris"]
@@ -538,6 +538,7 @@ const OPENING_PLIES = 40; // au-delà, plus aucune position n'est partagée par 
 let bookReady = false;
 let statsTimer = null;
 let statsCtl = null;
+let statsKey = null; // demande en attente ou en cours
 let statsError = null; // { key, message }
 loadBook().then((ok) => {
   bookReady = ok;
@@ -546,24 +547,30 @@ loadBook().then((ok) => {
 const statSource = () => (SOURCES[pref.get('chess.openingSource')] ? pref.get('chess.openingSource') : 'masters');
 const compact = new Intl.NumberFormat('fr-FR', { notation: 'compact', maximumFractionDigits: 1 });
 
-function renderOpenings() {
-  const L = state.line;
-  const el = $('#openings');
+function cancelStats() {
   clearTimeout(statsTimer);
   if (statsCtl) statsCtl.abort();
   statsCtl = null;
+  statsKey = null;
+}
+
+function renderOpenings() {
+  const L = state.line;
+  const el = $('#openings');
   el.classList.toggle('hidden', !L || !bookReady);
-  if (!L || !bookReady) return;
+  if (!L || !bookReady) return cancelStats();
   const fen = L.fens[state.ply];
   const f = fen.split(' ');
   const plies = 2 * (Number(f[5]) - 1) + (f[1] === 'b' ? 1 : 0);
   const early = plies <= OPENING_PLIES;
   const name = openingName([...((L.before && L.before.fens) || []), ...L.fens.slice(0, state.ply + 1)]);
   const book = early ? bookMoves(fen) : [];
-  const connected = !!getToken();
   const source = statSource();
   const key = source + '|' + fen;
-  const stats = connected ? cachedStats(fen, source) : null;
+  // L'analyse redessine la carte à chaque coup : la demande en cours continue si la position n'a pas changé.
+  if (statsKey !== key) cancelStats();
+  const locked = needsLogin(source);
+  const stats = locked ? null : cachedStats(fen, source);
   const played = !L.isVariation && L.moves[state.ply] ? L.moves[state.ply].san : null;
 
   let html = `<h3>Ouverture</h3><p class="op-name">${name ? `<b>${esc(name.name)}</b> <span class="muted">${esc(name.eco)}</span>` : '<span class="muted">Aucune ouverture nommée pour le moment.</span>'}</p>`;
@@ -581,14 +588,18 @@ function renderOpenings() {
       html += `<div class="op-list">${book.slice(0, 8).map((m) => row(m, `<span class="op-label">${m.name ? esc(m.name) : ''}</span>`)).join('')}</div><p class="muted small">Suites connues de la théorie.</p>`;
     } else html += '<p class="muted small">Cette position est sortie de la théorie.</p>';
   }
-  if (connected) {
+  const sourceSelect = `<select id="opSource" aria-label="Parties prises en compte">${Object.entries(SOURCES).map(([k, x]) => `<option value="${k}"${k === source ? ' selected' : ''}>${x.label}</option>`).join('')}</select>`;
+  if (!locked) {
     const err = statsError && statsError.key === key ? statsError.message : null;
     if (err) html += `<p class="muted small">${esc(err)}</p>`;
     else if (!stats && early) html += '<p class="muted small">Statistiques Lichess : chargement...</p>';
-    html += `<div class="op-foot"><select id="opSource" aria-label="Parties prises en compte">${Object.entries(SOURCES).map(([k, x]) => `<option value="${k}"${k === source ? ' selected' : ''}>${x.label}</option>`).join('')}</select><button data-op="logout">Déconnecter Lichess</button></div>`;
-    if (!stats && !err && early) statsTimer = setTimeout(() => loadStats(fen, source, key), 350);
-  } else if (canLogin()) {
-    html += '<div class="op-foot"><button data-op="login">Voir les statistiques Lichess</button><span class="muted small">Compte Lichess gratuit demandé par Lichess. Le site n\'obtient aucun droit dessus.</span></div>';
+    html += `<div class="op-foot">${sourceSelect}${getToken() ? '<button data-op="logout">Déconnecter Lichess</button>' : '<span class="muted small">Source : Lichess</span>'}</div>`;
+    if (!stats && !err && early && !statsKey) {
+      statsKey = key;
+      statsTimer = setTimeout(() => loadStats(fen, source, key), 350);
+    }
+  } else {
+    html += `<div class="op-foot">${sourceSelect}${canLogin() ? '<button data-op="login">Se connecter à Lichess</button><span class="muted small">Lichess demande un compte gratuit pour ces statistiques. Le site n\'obtient aucun droit dessus.</span>' : '<span class="muted small">Statistiques disponibles sur le site en ligne, avec un compte Lichess gratuit.</span>'}</div>`;
   }
   setHtml(el, html);
 }
@@ -603,7 +614,10 @@ async function loadStats(fen, source, key) {
     statsError = { key, message: e.message };
     if (e.code === 'auth') showError(e.message);
   }
-  if (statsCtl === ctl) renderOpenings();
+  if (statsCtl !== ctl) return;
+  statsCtl = null;
+  statsKey = null;
+  renderOpenings();
 }
 
 $('#openings').addEventListener('click', async (e) => {
