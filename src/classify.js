@@ -121,6 +121,42 @@ export function sacrificeDelta(move, pvAfter) {
   return material(c, move.color) - base;
 }
 
+// Gain net du camp au trait s'il prend sur `sq`, échange sur cette case compris.
+function exchangeGain(c, sq) {
+  const takes = c.moves({ verbose: true }).filter((m) => m.captured && m.to === sq).sort((a, b) => VAL[a.piece] - VAL[b.piece]);
+  if (!takes.length) return 0;
+  c.move(takes[0]);
+  const gain = VAL[takes[0].captured] - exchangeGain(c, sq);
+  c.undo();
+  return Math.max(0, gain);
+}
+
+const bestGain = (c) => {
+  const squares = new Set(c.moves({ verbose: true }).filter((m) => m.captured).map((m) => m.to));
+  return Math.max(0, ...[...squares].map((sq) => exchangeGain(c, sq)));
+};
+
+// Matériel que le coup laisse prendre, même si l'adversaire a intérêt à refuser. On déduit ce que le
+// joueur reprend sur la même case, et on ignore la prise s'il récupère autant ailleurs : un échange
+// n'est pas un sacrifice.
+// prevFen : position après le coup précédent du joueur. Une pièce déjà en prise à ce moment-là, que
+// l'adversaire n'a pas prise, n'est pas offerte une deuxième fois.
+export function offeredMaterial(move, prevFen) {
+  const c = new Chess(move.after);
+  const prev = prevFen ? new Chess(prevFen) : null;
+  let most = 0;
+  for (const m of c.moves({ verbose: true })) {
+    if (!m.captured || VAL[m.captured] < RULES.sacrificeMaterial) continue;
+    if (prev && m.to !== move.to && prev.get(m.to)?.color === move.color && exchangeGain(prev, m.to) >= RULES.sacrificeMaterial) continue;
+    c.move(m);
+    const traded = bestGain(c) >= VAL[m.captured];
+    const net = VAL[m.captured] - exchangeGain(c, m.to);
+    c.undo();
+    if (!traded) most = Math.max(most, net);
+  }
+  return most - (move.captured ? VAL[move.captured] : 0);
+}
+
 // La ligne `ucis`, jouée depuis `fen`, coûte-t-elle une pièce à `color` ? On regarde le bilan à chaque
 // position calme (hors échange en cours) : un échec intermédiaire ne cache pas la perte.
 export function losesMaterial(fen, ucis, color) {
@@ -160,7 +196,10 @@ export function classifyMove(move, e0, e1, opts = {}) {
   const accLoss = isBest || opts.book ? 0 : Math.max(0, side(winPct(e0.cp)) - side(winPct(e1.cp)));
 
   const near = loss <= RULES.excellent;
-  const sacrifice = near && !opts.book && e1.pv && e1.pv.length ? sacrificeDelta(move, e1.pv) : 0;
+  const accepted = near && !opts.book && e1.pv && e1.pv.length ? sacrificeDelta(move, e1.pv) : 0;
+  // Pièce offerte que le moteur conseille de laisser : c'est aussi un sacrifice, si le coup vaut le meilleur.
+  const canOffer = (isBest || loss <= 0.5) && !opts.book && !move.san.endsWith('#');
+  const sacrifice = canOffer ? Math.min(accepted, -offeredMaterial(move, opts.prevFen)) : accepted;
   // e0 se lit après le meilleur coup : il reste donc un coup de moins avant le mat.
   const mateLeft = (cp) => (sgn * cp >= 9000 ? Math.round((10000 - Math.abs(cp)) / 10) : Infinity);
   const shortMateMissed = !isBest && mateLeft(e0.cp) + 1 <= RULES.shortMate && mateLeft(e1.cp) > mateLeft(e0.cp);

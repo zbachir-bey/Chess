@@ -169,7 +169,7 @@ function prefetch(game, line, depth, askAt) {
     const ask = askAt(k + 1);
     if (!e0 || !e1 || e0.stale || e1.stale || ask.stopped()) return;
     const elo = eloOf(game, move.color);
-    const r = classifyMove(move, e0, { cp: e1.rawCp, pv: e1.pv }, { elo, book: bookLookup(game.fens[k + 1]) });
+    const r = classifyMove(move, e0, { cp: e1.rawCp, pv: e1.pv }, { elo, book: bookLookup(game.fens[k + 1]), prevFen: game.fens[k - 1] });
     if (r.wantsAlt) quiet(altFor(ask, line, line.offset + k, depth, elo, uciOf(move), r));
     if (needsRecheck(r.cls, depth)) for (const i of [k, k + 1]) quiet(evalPos({ ...ask, nodes: RECHECK_NODES }, line, line.offset + i, deeper(depth)));
   });
@@ -203,7 +203,7 @@ export async function runAnalysis(game, engine, depth, { onStep, shouldStop, urg
       const prevLoss = i >= 2 && game.results[i - 2] ? game.results[i - 2].loss : 0;
       const last = game.moves[i - 2];
       const recapture = !!(last && last.captured && move.captured && last.to === move.to);
-      const opts = { elo, book, prevLoss, recapture };
+      const opts = { elo, book, prevLoss, recapture, prevFen: game.fens[i - 2] };
 
       let r = classifyMove(move, game.evals[i - 1], { cp: ev.rawCp, pv: ev.pv }, opts);
 

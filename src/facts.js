@@ -196,7 +196,7 @@ export function autoComment(line, ply) {
     out.push(`Presque aussi bon que le meilleur coup (${r.bestSan}) : perte de ${pct} % de chances de gain seulement.`);
   } else if (r.cls === 'brilliant') {
     const lost = Math.round(-r.sacrifice);
-    out.push(`Ce coup cède environ ${lost} points de matériel, mais Stockfish confirme que la position reste excellente.`);
+    out.push(`Ce coup offre environ ${lost} points de matériel, mais Stockfish confirme que la position reste excellente.`);
   } else {
     if (r.cls === 'miss') out.push(`Occasion manquée : une meilleure suite existait (${r.bestSan}).`);
     const stillMating = r.cls === 'miss' && (mover === 'w' ? 1 : -1) * f.evalAfter >= 9000;
