@@ -11,6 +11,8 @@ import { SITES } from './import-api.js';
 import { attachBoardInput, MARK_COLORS } from './board-input.js';
 import { askPromotion, closePromotion, isPromotion } from './promotion.js';
 import { loadSession, packSession, saveSession, unpackVariation } from './session.js';
+import { loadBook } from './book.js';
+import { SOURCES, bookMoves, cachedStats, canLogin, fetchStats, finishLogin, getToken, loginUrl, logout, openingName } from './explorer.js';
 
 const EXAMPLE = `[Event "Opéra de Paris"]
 [Site "Paris FRA"]
@@ -304,7 +306,8 @@ function analyzeVariation(V) {
 }
 
 // Ouvre une ligne du moteur (suite forcée, meilleure ligne...) et la rejoue pas à pas.
-function openLine(startFen, ucis, branchPly) {
+// `at` : nombre de coups de la ligne à afficher tout de suite, sans défilement automatique.
+function openLine(startFen, ucis, branchPly, at = null) {
   const pl = playLine(startFen, ucis, 10);
   if (!pl.moves.length) return;
   const L = state.line;
@@ -323,12 +326,13 @@ function openLine(startFen, ucis, branchPly) {
   stopAuto();
   state.variation = V;
   state.line = V;
-  state.ply = 0;
+  state.ply = at == null ? 0 : Math.min(at, V.moves.length);
   clearTransient();
   syncAll(false);
   renderVarBar();
   updateUI();
   analyzeVariation(V);
+  if (at != null) return;
   state.autoTimer = setInterval(() => {
     if (state.line !== V || state.ply >= V.moves.length) return stopAuto();
     goTo(state.ply + 1, { auto: true });
@@ -426,6 +430,7 @@ function updateUI() {
   t.style.color = !ev || ev.cp >= 0 ? '#222' : '#eee';
 
   renderMoveInfo();
+  renderOpenings();
 
   // Liste des coups de la partie
   document.querySelectorAll('.mv.on, .mv.branch').forEach((e) => e.classList.remove('on', 'branch'));
@@ -444,16 +449,43 @@ function updateUI() {
   renderGraph();
 }
 
+// Pendant l'analyse, l'interface est redessinée plusieurs fois par seconde : sans changement, on
+// garde les boutons en place, sinon un clic commencé juste avant serait perdu.
+const lastHtml = new WeakMap();
+function setHtml(el, html) {
+  if (lastHtml.get(el) === html) return;
+  lastHtml.set(el, html);
+  el.innerHTML = html;
+}
+
+// Ligne du moteur dont chaque coup est cliquable. `kind` dit de quelle position elle part (voir LINES).
+function lineHtml(kind, pl) {
+  return pl.moves
+    .map((m, i) => {
+      const num = m.color === 'w' || i === 0 ? `<span class="mnum">${esc(numberedSan(m.before, m).slice(0, -m.san.length))}</span>` : '';
+      return `<button class="lmv" data-line="${kind}" data-i="${i + 1}" title="Voir cette position">${num}${esc(m.san)}</button>`;
+    })
+    .join(' ');
+}
+
+const pvOf = (ev) => (ev.pv && ev.pv.length ? ev.pv : [ev.best]);
+const LINES = {
+  fix: (L, ply) => ply > 0 && L.evals[ply - 1] && { fen: L.fens[ply - 1], ucis: pvOf(L.evals[ply - 1]), branch: ply - 1 },
+  refut: (L, ply) => L.evals[ply] && { fen: L.fens[ply], ucis: pvOf(L.evals[ply]), branch: ply },
+  here: (L, ply) => L.evals[ply] && { fen: L.fens[ply], ucis: pvOf(L.evals[ply]), branch: ply },
+};
+
 function renderMoveInfo() {
   const L = state.line;
   const ply = state.ply;
   const el = $('#moveInfo');
   if (!L) {
-    el.innerHTML = '<div class="muted">Importe une partie PGN pour commencer.</div>';
+    setHtml(el, '<div class="muted">Importe une partie PGN pour commencer.</div>');
     return;
   }
   let html = '';
   let showBestFix = false;
+  let shownRefut = false;
   if (ply === 0) {
     html += `<div class="info-head"><b>${L.isVariation ? 'Début de la variante' : 'Position de départ'}</b></div>`;
   } else {
@@ -467,10 +499,11 @@ function renderMoveInfo() {
       if (c.why && c.why.length) html += `<div class="why"><b>Pourquoi ?</b>${c.why.map((p) => `<p>${esc(p)}</p>`).join('')}</div>`;
       if (c.showBest) {
         showBestFix = true;
-        html += `<p class="cmt"><b>À la place :</b> ${esc(c.bestLine.text)}</p>`;
+        html += `<p class="cmt"><b>À la place :</b> ${lineHtml('fix', c.bestLine)}</p>`;
       }
       if (c.refut && c.refut.moves.length && (r.cls === 'inaccuracy' || r.cls === 'mistake' || r.cls === 'miss' || r.cls === 'blunder')) {
-        html += `<p class="cmt muted">Suite probable après le coup joué : ${esc(c.refut.text)}</p>`;
+        shownRefut = true;
+        html += `<p class="cmt"><b>Suite probable après le coup joué :</b> ${lineHtml('refut', c.refut)}</p>`;
       }
     }
   }
@@ -480,29 +513,122 @@ function renderMoveInfo() {
     const bl = playLine(L.fens[ply], ev.pv && ev.pv.length ? ev.pv : [ev.best], 6);
     if (bl.moves.length) {
       canContinue = true;
-      html += `<p class="cmt muted">Prochain coup conseillé (au ${L.fens[ply].split(' ')[1] === 'w' ? 'Blancs' : 'Noirs'}) : <b>${esc(bl.sans[0])}</b> (flèche verte).</p>`;
+      // La suite probable est déjà cette même ligne : on ne l'affiche pas deux fois.
+      if (!shownRefut) html += `<p class="cmt"><b>Meilleure suite pour les ${L.fens[ply].split(' ')[1] === 'w' ? 'Blancs' : 'Noirs'} :</b> ${lineHtml('here', bl)}</p>`;
     }
   }
   html += '<div class="actions">';
   if (showBestFix) html += '<button data-act="fix">Voir ce qu\'il fallait jouer</button>';
   if (canContinue) html += '<button data-act="here">Jouer la meilleure suite</button>';
   html += '</div>';
-  el.innerHTML = html;
+  setHtml(el, html);
 }
 
 $('#moveInfo').addEventListener('click', (e) => {
-  const b = e.target.closest('button[data-act]');
+  const b = e.target.closest('button[data-act], button[data-line]');
   const L = state.line;
   if (!b || !L) return;
-  const ply = state.ply;
-  const act = b.dataset.act;
-  if (act === 'fix' && L.evals[ply - 1]) {
-    const e0 = L.evals[ply - 1];
-    openLine(L.fens[ply - 1], e0.pv && e0.pv.length ? e0.pv : [e0.best], ply - 1);
-  } else if (act === 'here' && L.evals[ply]) {
-    const e1 = L.evals[ply];
-    openLine(L.fens[ply], e1.pv && e1.pv.length ? e1.pv : [e1.best], ply);
+  const line = LINES[b.dataset.act || b.dataset.line](L, state.ply);
+  if (line) openLine(line.fen, line.ucis, line.branch, b.dataset.i ? Number(b.dataset.i) : null);
+});
+
+/* ---------- Ouvertures : théorie embarquée, et statistiques Lichess si le visiteur se connecte ---------- */
+const OPENING_PLIES = 40; // au-delà, plus aucune position n'est partagée par assez de parties
+let bookReady = false;
+let statsTimer = null;
+let statsCtl = null;
+let statsError = null; // { key, message }
+loadBook().then((ok) => {
+  bookReady = ok;
+  renderOpenings();
+});
+const statSource = () => (SOURCES[pref.get('chess.openingSource')] ? pref.get('chess.openingSource') : 'masters');
+const compact = new Intl.NumberFormat('fr-FR', { notation: 'compact', maximumFractionDigits: 1 });
+
+function renderOpenings() {
+  const L = state.line;
+  const el = $('#openings');
+  clearTimeout(statsTimer);
+  if (statsCtl) statsCtl.abort();
+  statsCtl = null;
+  el.classList.toggle('hidden', !L || !bookReady);
+  if (!L || !bookReady) return;
+  const fen = L.fens[state.ply];
+  const f = fen.split(' ');
+  const plies = 2 * (Number(f[5]) - 1) + (f[1] === 'b' ? 1 : 0);
+  const early = plies <= OPENING_PLIES;
+  const name = openingName([...((L.before && L.before.fens) || []), ...L.fens.slice(0, state.ply + 1)]);
+  const book = early ? bookMoves(fen) : [];
+  const connected = !!getToken();
+  const source = statSource();
+  const key = source + '|' + fen;
+  const stats = connected ? cachedStats(fen, source) : null;
+  const played = !L.isVariation && L.moves[state.ply] ? L.moves[state.ply].san : null;
+
+  let html = `<h3>Ouverture</h3><p class="op-name">${name ? `<b>${esc(name.name)}</b> <span class="muted">${esc(name.eco)}</span>` : '<span class="muted">Aucune ouverture nommée pour le moment.</span>'}</p>`;
+  const row = (m, cells) => `<button class="op-row${m.san === played ? ' on' : ''}" data-san="${esc(m.san)}" title="Jouer ${esc(m.san)}"><b>${esc(m.san)}</b>${cells}</button>`;
+  if (stats && stats.moves.length) {
+    const pct = (n, t) => (t ? (n / t) * 100 : 0);
+    const bar = (m) =>
+      `<span class="op-bar" role="img" aria-label="Blancs ${pct(m.white, m.total).toFixed(0)} %, nulles ${pct(m.draws, m.total).toFixed(0)} %, Noirs ${pct(m.black, m.total).toFixed(0)} %">` +
+      ['white', 'draws', 'black'].map((k) => `<i class="${k}" style="width:${pct(m[k], m.total).toFixed(1)}%">${pct(m[k], m.total) >= 18 ? pct(m[k], m.total).toFixed(0) + ' %' : ''}</i>`).join('') +
+      '</span>';
+    html += `<div class="op-list">${stats.moves.map((m) => row(m, `<span class="muted">${compact.format(m.total)}</span>${bar(m)}`)).join('')}</div><p class="muted small">Nombre de parties, puis victoires des Blancs, nulles, victoires des Noirs.</p>`;
+  } else {
+    if (stats) html += '<p class="muted small">Aucune partie Lichess dans cette position.</p>';
+    if (book.length) {
+      html += `<div class="op-list">${book.slice(0, 8).map((m) => row(m, `<span class="op-label">${m.name ? esc(m.name) : ''}</span>`)).join('')}</div><p class="muted small">Suites connues de la théorie.</p>`;
+    } else html += '<p class="muted small">Cette position est sortie de la théorie.</p>';
   }
+  if (connected) {
+    const err = statsError && statsError.key === key ? statsError.message : null;
+    if (err) html += `<p class="muted small">${esc(err)}</p>`;
+    else if (!stats && early) html += '<p class="muted small">Statistiques Lichess : chargement...</p>';
+    html += `<div class="op-foot"><select id="opSource" aria-label="Parties prises en compte">${Object.entries(SOURCES).map(([k, x]) => `<option value="${k}"${k === source ? ' selected' : ''}>${x.label}</option>`).join('')}</select><button data-op="logout">Déconnecter Lichess</button></div>`;
+    if (!stats && !err && early) statsTimer = setTimeout(() => loadStats(fen, source, key), 350);
+  } else if (canLogin()) {
+    html += '<div class="op-foot"><button data-op="login">Voir les statistiques Lichess</button><span class="muted small">Compte Lichess gratuit demandé par Lichess. Le site n\'obtient aucun droit dessus.</span></div>';
+  }
+  setHtml(el, html);
+}
+
+async function loadStats(fen, source, key) {
+  const ctl = (statsCtl = new AbortController());
+  try {
+    await fetchStats(fen, source, { signal: ctl.signal });
+    statsError = null;
+  } catch (e) {
+    if (e.name === 'AbortError') return;
+    statsError = { key, message: e.message };
+    if (e.code === 'auth') showError(e.message);
+  }
+  if (statsCtl === ctl) renderOpenings();
+}
+
+$('#openings').addEventListener('click', async (e) => {
+  const b = e.target.closest('button');
+  if (!b || !state.line) return;
+  if (b.dataset.san) {
+    stopAuto();
+    let m;
+    try {
+      m = new Chess(state.line.fens[state.ply]).move(b.dataset.san);
+    } catch {
+      return;
+    }
+    tryMove(m.from, m.to, false);
+  } else if (b.dataset.op === 'login') {
+    b.disabled = true;
+    location.assign(await loginUrl());
+  } else if (b.dataset.op === 'logout') {
+    logout();
+    renderOpenings();
+  }
+});
+$('#openings').addEventListener('change', (e) => {
+  if (e.target.id !== 'opSource') return;
+  pref.set('chess.openingSource', e.target.value);
+  renderOpenings();
 });
 
 function renderPlayers() {
@@ -946,6 +1072,10 @@ $('#pgnText').value = EXAMPLE;
 const restored = restoreSession();
 refreshGameList();
 if (!restored) openDlg(dlg);
+finishLogin().then((back) => {
+  if (back && back.error) showError(back.error);
+  if (back) renderOpenings();
+});
 // Préchauffe le moteur pendant que tu choisis ta partie.
 getEngine().catch((e) => showError('Stockfish ne démarre pas : ' + (e.message || e)));
 $('#bootwarn').remove();

@@ -5,6 +5,7 @@ import { pieceUrl, onThemeChange } from './themes.js';
 import { attachBoardInput } from './board-input.js';
 import { askPromotion, closePromotion, isPromotion } from './promotion.js';
 import { ANNOTS, KEY, deleteNote, loadNotes, newRoot, restoreNotes, saveNote, uid } from './notes-store.js';
+import { MARK_COLORS, MARK_NAMES, boardMarks, clearMarks, hasMarks, letterOf, pgnMarks, toggleMark } from './marks.js';
 
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -49,6 +50,7 @@ export function initNotes() {
   let sel = null;
   let board = null;
   let train = null; // { color } pendant la révision
+  let pen = null; // couleur du crayon (R, B, Y, G) en mode dessin, sinon null
   const cur = () => path[path.length - 1];
   const attempt = (fn) => {
     try {
@@ -155,6 +157,7 @@ export function initNotes() {
     path = [note.root];
     sel = null;
     train = null;
+    pen = null;
     $('#notesHome').classList.add('hidden');
     $('#notesEditor').classList.remove('hidden');
     $('#neTitle').textContent = note.name;
@@ -172,6 +175,9 @@ export function initNotes() {
     board.setPosition(c.fen, move, animate);
     board.setHighlight(path.length > 1 ? { from: c.uci.slice(0, 2), to: c.uci.slice(2, 4) } : null);
     board.setHints(sel ? sel.sq : null, sel ? sel.targets : []);
+    // Pendant la révision, les flèches donneraient la réponse.
+    board.setArrows(...(train ? [[], []] : boardMarks(c)));
+    renderPen();
     renderComment();
     renderMoves();
     renderTrain();
@@ -185,6 +191,18 @@ export function initNotes() {
         if (sel && sel.sq === from && sel.targets.some((t) => t.sq === to)) return play(from, to);
       },
       onClick: onSquare,
+      onMark: (from, to, color) => {
+        if (train) return;
+        toggleMark(cur(), from, to, letterOf(color));
+        save();
+        refresh(false);
+      },
+      onMarkPreview: (mark) => {
+        if (train) return;
+        const [arrows, circles] = boardMarks(cur());
+        board.setArrows(mark ? [...arrows, mark] : arrows, circles);
+      },
+      drawColor: () => (pen && !train ? MARK_COLORS[pen] : null),
     });
   }
 
@@ -199,6 +217,30 @@ export function initNotes() {
     sel = { sq, targets: moves.map((m) => ({ sq: m.to, capture: !!m.captured })) };
     board.setHints(sel.sq, sel.targets);
   }
+
+  function renderPen() {
+    const el = $('#nePen');
+    el.classList.toggle('hidden', !!train);
+    $('#noteBoard').parentElement.classList.toggle('drawing', !!pen && !train);
+    el.innerHTML =
+      `<button data-pen="toggle" class="${pen ? 'on' : ''}" aria-pressed="${!!pen}" title="Glisser d'une case à l'autre : flèche. Toucher une case : cercle.">Dessiner</button>` +
+      (pen
+        ? `<span class="draw-tools">${['Y', 'R', 'B'].map((c) => `<button data-pen="${c}" data-color="${c}" style="--c:${MARK_COLORS[c]}" aria-pressed="${pen === c}" aria-label="${MARK_NAMES[c]}"></button>`).join('')}</span>`
+        : '') +
+      (hasMarks(cur()) ? '<button data-pen="clear">Effacer les flèches</button>' : '');
+  }
+  $('#nePen').onclick = (e) => {
+    const b = e.target.closest('button[data-pen]');
+    if (!b || !note || train) return;
+    const k = b.dataset.pen;
+    if (k === 'clear') {
+      clearMarks(cur());
+      save();
+    } else if (k === 'toggle') pen = pen ? null : 'Y';
+    else pen = k;
+    sel = null;
+    refresh(false);
+  };
 
   function onSquare(sq) {
     if (sel && sel.targets.some((t) => t.sq === sq)) {
@@ -476,13 +518,17 @@ export function initNotes() {
   };
   const fileName = (s) => s.replace(/[^\p{L}\p{N} _-]+/gu, '').trim().replace(/\s+/g, '-') || 'note';
 
+  function pgnComment(n) {
+    const parts = [pgnMarks(n), (n.comment || '').trim().replace(/[{}]/g, '').replace(/\s+/g, ' ')].filter(Boolean);
+    return parts.length ? `{${parts.join(' ')}}` : '';
+  }
   function pgnSeq(parent, ply, forceNum) {
     if (!parent.children.length) return '';
     const [main, ...alts] = parent.children;
     const one = (n, force) => {
       const num = ply % 2 === 0 ? `${ply / 2 + 1}. ` : force ? `${(ply - 1) / 2 + 1}... ` : '';
-      const cm = n.comment && n.comment.trim() ? ` {${n.comment.trim().replace(/[{}]/g, '').replace(/\s+/g, ' ')}}` : '';
-      return `${num}${n.san}${n.nag ? ' $' + NAG[n.nag] : ''}${cm} `;
+      const cm = pgnComment(n);
+      return `${num}${n.san}${n.nag ? ' $' + NAG[n.nag] : ''}${cm ? ' ' + cm : ''} `;
     };
     let s = one(main, forceNum);
     for (const a of alts) s += `(${one(a, true)}${pgnSeq(a, ply + 1, false)}) `;
@@ -490,7 +536,7 @@ export function initNotes() {
   }
   $('#neExport').onclick = () => {
     const r = note.root;
-    const cm = r.comment && r.comment.trim() ? `{${r.comment.trim().replace(/[{}]/g, '').replace(/\s+/g, ' ')}} ` : '';
+    const cm = pgnComment(r) ? pgnComment(r) + ' ' : '';
     const pgn = `[Event "${note.name.replace(/"/g, "'")}"]\n[Result "*"]\n\n${cm}${pgnSeq(r, 0, false)}*\n`;
     download(fileName(note.name) + '.pgn', pgn, 'application/x-chess-pgn');
   };

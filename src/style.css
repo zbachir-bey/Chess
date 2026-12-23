@@ -180,6 +180,28 @@ button.danger { color: #e88a84; }
 .hintline { color: var(--muted); font-size: 12px; margin: 0; }
 .small { font-size: 12px; }
 
+/* Lignes du moteur cliquables */
+.lmv { border: 0; background: transparent; padding: 2px 5px; border-radius: 6px; font-size: 15px; font-weight: 600; }
+.lmv:hover { background: var(--panel2); color: var(--accent); }
+.lmv .mnum { padding: 0 2px 0 0; font-weight: 400; }
+
+/* Ouvertures */
+.op-name { margin: 0 0 8px; }
+.op-list { display: flex; flex-direction: column; gap: 2px; }
+.op-row { display: grid; grid-template-columns: 58px 52px minmax(0, 1fr); gap: 8px; align-items: center; text-align: left; border: 0; background: transparent; padding: 6px 8px; border-radius: 8px; }
+.op-row:hover { background: var(--panel2); }
+.op-row.on { background: #33353b; }
+.op-row .op-label { grid-column: 2 / -1; color: var(--muted); font-size: 13px; }
+.op-bar { display: flex; height: 18px; border-radius: 5px; overflow: hidden; font-size: 11px; line-height: 18px; text-align: center; }
+.op-bar i { font-style: normal; overflow: hidden; white-space: nowrap; }
+.op-bar .white { background: #e6e4df; color: #222; }
+.op-bar .draws { background: #77757a; color: #fff; }
+.op-bar .black { background: #0f1012; color: #eee; }
+.op-foot { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 10px; }
+.op-foot button, .op-foot select { font-size: 13px; padding: 7px 11px; }
+.op-foot .small { flex: 1; min-width: 160px; }
+#openings p.small { margin: 8px 0 0; }
+
 /* Champs et fenêtres */
 dialog { background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 18px; padding: 22px 24px; width: min(660px, 92vw); }
 dialog::backdrop { background: rgba(0, 0, 0, 0.65); }
@@ -215,6 +237,11 @@ dialog .row input[type="text"], dialog .row input[type="password"] { flex: 1; }
 .ne-layout { padding: 12px 0 0; }
 .ne-layout .navbar, .ne-layout .toggles { padding-left: 0; }
 .ne-layout .board-wrap { gap: 0; }
+/* Couleurs du crayon */
+.pen { gap: 6px; }
+.pen:empty { display: none; }
+.pen [data-pen="toggle"], .pen [data-pen="clear"] { padding: 6px 12px; font-size: 13px; }
+.pen [data-pen="toggle"].on { background: var(--accent); color: var(--accent-ink); border-color: transparent; font-weight: 600; }
 .ne-comment label { color: var(--muted); font-size: 13px; }
 #neComment textarea { height: 130px; font: 15px/1.5 system-ui, sans-serif; margin-top: 8px; }
 .ne-head { display: flex; align-items: center; gap: 12px; font-size: 20px; margin-bottom: 4px; }

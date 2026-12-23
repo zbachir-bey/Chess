@@ -1,6 +1,7 @@
 // Stockage des notes, sans interface. Le navigateur partage le localStorage entre onglets : chaque
 // écriture repart donc de ce qui est enregistré, au lieu de réécrire la liste chargée au démarrage.
 import { Chess } from 'chess.js';
+import { cleanMarks } from './marks.js';
 
 export const KEY = 'chess-notes-v1';
 export const ANNOTS = ['!!', '!', '!?', '?!', '?', '??'];
@@ -72,6 +73,7 @@ export function cleanNote(n) {
       fen: m.after,
       comment: text(src.comment, 20000),
       nag: ANNOTS.includes(src.nag) ? src.nag : '',
+      ...cleanMarks(src),
       children: (Array.isArray(src.children) ? src.children : []).map((c) => node(c, m.after)),
     };
   };
@@ -81,7 +83,7 @@ export function cleanNote(n) {
     side: n.side === 'b' ? 'b' : 'w',
     created: time(n.created),
     updated: time(n.updated),
-    root: { ...newRoot(), comment: text(n.root.comment, 20000), children: n.root.children.map((c) => node(c, START)) },
+    root: { ...newRoot(), comment: text(n.root.comment, 20000), ...cleanMarks(n.root), children: n.root.children.map((c) => node(c, START)) },
   };
 }
 

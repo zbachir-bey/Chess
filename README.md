@@ -1,6 +1,6 @@
 # Analyse d'échecs
 
-Site web ouvert à tous (ordinateur, téléphone, tablette) : on importe une partie en PGN, Stockfish l'analyse directement dans le navigateur de l'utilisateur, et chaque coup est noté comme sur Chess.com. Aucun compte, aucun serveur à payer : rien n'est envoyé nulle part.
+Site web ouvert à tous (ordinateur, téléphone, tablette) : on importe une partie en PGN, Stockfish l'analyse directement dans le navigateur de l'utilisateur, et chaque coup est noté comme sur Chess.com. Aucun compte obligatoire, aucun serveur à payer : l'analyse reste dans le navigateur. Seuls l'import par pseudo et les statistiques d'ouverture (facultatives) interrogent Chess.com ou Lichess.
 
 ## En ligne (GitHub Pages)
 
@@ -43,6 +43,7 @@ Exporter une partie depuis Chess.com : ouvrir la partie, icône de partage, ongl
 
 - Glisse une pièce, ou clique dessus puis sur une case (2D ou 3D) : tu joues un coup depuis la position affichée. À la promotion, tu choisis la pièce.
 - "Voir ce qu'il fallait jouer" et "Jouer la meilleure suite" rejouent la ligne de Stockfish pas à pas.
+- Chaque coup des lignes affichées (« À la place », « Suite probable », « Meilleure suite ») est cliquable : l'échiquier va directement à cette position.
 - "Stockfish répond à mes coups" : le moteur réplique à chacun de tes coups en variante.
 - "Retour à la partie" quitte la variante. Les variantes sont analysées à la profondeur 16 au maximum.
 
@@ -55,6 +56,14 @@ Bouton « Dessiner » (souris ou doigt) : glisser trace une flèche, toucher une
 ## Rechargement de la page
 
 La dernière partie ouverte, le coup affiché, la variante en cours et l'orientation sont gardés dans le navigateur (`src/session.js`) et reviennent au rechargement. L'analyse se réaffiche depuis le cache.
+
+Dans une note d'étude, les flèches et cercles sont enregistrés avec le coup, inclus dans la sauvegarde et exportés en PGN (`%cal`, `%csl`, lus par Lichess et ChessBase). Ils sont cachés pendant la révision.
+
+## Ouvertures
+
+La carte « Ouverture » donne le nom de l'ouverture et les suites connues de la théorie, sans compte ni réseau (base Lichess embarquée, CC0).
+
+Les statistiques (nombre de parties, résultats, chez les maîtres ou par niveau) viennent de l'Opening Explorer de Lichess, qui exige un compte Lichess gratuit depuis 2026. Chaque visiteur se connecte avec le sien : OAuth 2 avec PKCE, sans aucun droit demandé. Il n'y a ni clé ni jeton dans le site ; celui du visiteur reste dans son navigateur et « Déconnecter Lichess » le révoque. Indisponible dans le fichier unique ouvert par double-clic, faute d'adresse de retour. Code : `src/explorer.js`.
 
 ## Notation des coups
 
