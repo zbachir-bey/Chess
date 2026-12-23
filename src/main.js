@@ -986,7 +986,22 @@ function openImport() {
   $('#importError').textContent = '';
   openDlg(dlg);
 }
-$('#importBtn').onclick = openImport;
+// Menu « Ajouter » : il se ferme avant l'action choisie.
+const addMenu = $('#addMenu');
+addMenu.onclick = (e) => {
+  const b = e.target.closest('button');
+  if (!b) return;
+  addMenu.hidePopover();
+  if (b.id === 'importBtn') openImport();
+  else if (b.id === 'addExample') openExample();
+  else {
+    $('#tabs [data-tab="notes"]').click();
+    $('#notesNew').click();
+  }
+};
+function openExample() {
+  if (!beginGame(EXAMPLE, Number($('#depthSelect').value), true)) openGame();
+}
 $('#settingsBtn').onclick = () => openDlg($('#settingsDialog'));
 $('#settingsClose').onclick = () => closeDlg($('#settingsDialog'));
 $('#cancelBtn').onclick = () => {
@@ -1179,9 +1194,7 @@ const trainingApi = initTraining($('#tab-exercices'), {
   getEngine,
   onRun: updateScreen,
   openImport,
-  openExample: () => {
-    if (!beginGame(EXAMPLE, Number($('#depthSelect').value), true)) openGame();
-  },
+  openExample,
   reviewNote: (id, key) => {
     showTab('notes');
     notesApi.reviewAt(id, key);
@@ -1252,6 +1265,7 @@ async function showGames() {
   el.innerHTML = h;
 }
 $('#gamesBtn').onclick = showGames;
+$('#listBtn').onclick = showGames;
 $('#movesBtn').onclick = () => $('.moves-card').scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
 $('#gamesHome').onclick = (e) => {
   const b = e.target.closest('button');

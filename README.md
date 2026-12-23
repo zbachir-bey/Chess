@@ -31,14 +31,14 @@ Pour régénérer le fichier unique après une modification : `npm run build:sin
 
 ## Utiliser
 
-Trois onglets : **Exercices** (accueil), **Analyse** et **Notes**. Ils sont en bas de l'écran sur téléphone, et disparaissent pendant une partie ou une séance pour laisser la place à l'échiquier.
+Trois onglets : **Exercices** (accueil), **Analyse** et **Notes**. Ils sont dans la barre de gauche sur ordinateur, avec un bouton « + » pour importer une partie ou créer une note. Sur téléphone, ils sont en bas et disparaissent pendant une partie ou une séance pour laisser la place à l'échiquier.
 
 1. Dans Exercices, donne ton pseudo Chess.com ou Lichess : tes parties récentes sont analysées et apparaissent aussi dans Analyse, « Mes parties ». Pour une seule partie, « Importer une partie » accepte un pseudo, un PGN collé ou un fichier .pgn.
 2. L'analyse démarre : les coups se colorent au fur et à mesure.
 3. « Erreur suivante » va droit au prochain coup à revoir (les tiens si ton pseudo est connu, sinon ceux des deux camps). Navigue aussi avec les boutons, le clavier (gauche/droite, Origine/Fin), la liste des coups ou la courbe.
 4. Le commentaire tient en une phrase, le détail est sous « Pourquoi ? ». « M'entraîner sur cette position » en fait un exercice immédiat, hors calendrier.
 5. La flèche verte montre le coup qu'il fallait jouer après une erreur, sinon le meilleur coup de la position.
-6. Le bouton Réglages (en haut à droite) regroupe l'échiquier, la vue 2D ou 3D, la flèche, la bulle d'explication et la réponse de Stockfish en variante. `F` retourne l'échiquier.
+6. Le bouton Réglages (en bas de la barre de gauche, ou en haut à droite sur téléphone) regroupe l'échiquier, la vue 2D ou 3D, la flèche, la bulle d'explication et la réponse de Stockfish en variante. `F` retourne l'échiquier.
 
 Les coups sont affichés en notation française (R, D, T, F, C) ; les PGN restent en notation anglaise, la norme (`src/fr.js`). L'affichage suit le mode clair ou sombre de l'appareil.
 
@@ -167,6 +167,6 @@ Positions d'ouverture : base lichess-org/chess-openings (CC0).
 
 Problèmes : database.lichess.org (CC0).
 
-Pièces d'échecs "cburnett" de Colin M. L. Burnett (Wikimedia Commons), licence CC BY-SA 3.0, fou modifié (sans croix).
+Pièces d'échecs : dessinées pour ce site, avec un croissant de lune sur le roi (`src/boards/pieces.js`).
 
 Polices : Figtree et Bricolage Grotesque, licence SIL OFL 1.1.

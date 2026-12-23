@@ -1,8 +1,10 @@
-import { PIECES } from './boards/pieces.js';
+import { pieceSvg } from './boards/pieces.js';
 
 // Chaque thème associe les couleurs de l'échiquier et celles des pièces qui vont avec.
+// hl : dernier coup ; coord : coordonnées. wf, ws : fond et contour des Blancs ; bf, bs, bd : fond, contour et détails des Noirs.
 export const THEMES = {
-  bleu: { name: 'Bleu', light: '#e6ebf2', dark: '#8ca0bc', night: ['#c6cfdc', '#6b7d99'], wf: '#ffffff', ws: '#000000', bf: '#000000', bs: '#000000', bd: '#ececec' },
+  lune: { name: 'Lune', light: '#a3a2a0', dark: '#7e7c79', hl: 'rgba(110, 172, 212, 0.62)', coord: '#262c3d', wf: '#fafafa', ws: '#161617', bf: '#4d4d50', bs: '#0e0e0f', bd: '#c9c9ce' },
+  bleu: { name: 'Bleu', light: '#e6ebf2', dark: '#8ca0bc', night: ['#c6cfdc', '#6b7d99'], wf: '#ffffff', ws: '#000000', bf: '#3f4656', bs: '#10131b', bd: '#ececec' },
   ardoise: { name: 'Ardoise', light: '#dcd9d5', dark: '#7e7b78', wf: '#f6f5f3', ws: '#2b2a29', bf: '#55524f', bs: '#1d1c1b', bd: '#d8d4cf' },
   foret: { name: 'Forêt', light: '#eeeed2', dark: '#769656', wf: '#ffffff', ws: '#1f2a1a', bf: '#363b33', bs: '#141812', bd: '#e6e8dc' },
   bois: { name: 'Bois', light: '#f0d9b5', dark: '#b58863', wf: '#fffaf0', ws: '#3a2616', bf: '#4a3326', bs: '#20140c', bd: '#ecd9c0' },
@@ -14,7 +16,7 @@ export const THEMES = {
 // L'ancienne version enregistrait « ardoise » sans que personne ne l'ait choisi : on ne reprend de
 // l'ancienne clé que les autres thèmes.
 const KEY = 'chess-board';
-let current = 'bleu';
+let current = 'lune';
 try {
   const old = localStorage.getItem('chess-theme');
   const s = localStorage.getItem(KEY) || (old !== 'ardoise' && old);
@@ -35,12 +37,7 @@ export function pieceUrl(code) {
   const key = current + code;
   if (cache.has(key)) return cache.get(key);
   const t = THEMES[current];
-  let svg = atob(PIECES[code].split(',')[1]);
-  if (code[0] === 'w') svg = svg.replace(/#fff(?![0-9a-f])/g, t.wf).replace(/#000(?![0-9a-f])/g, t.ws);
-  else {
-    svg = svg.replace(/fill="#000"/g, `fill="${t.bf}"`).replace(/#ececec/g, t.bd).replace(/#000(?![0-9a-f])/g, t.bs);
-    svg = svg.replace('<svg ', `<svg fill="${t.bf}" `); // les tracés sans couleur de remplissage (pion)
-  }
+  const svg = pieceSvg(code, code[0] === 'w' ? { fill: t.wf, stroke: t.ws, detail: t.ws } : { fill: t.bf, stroke: t.bs, detail: t.bd });
   const url = 'data:image/svg+xml;base64,' + btoa(svg);
   cache.set(key, url);
   return url;
@@ -52,6 +49,7 @@ function paint() {
   const r = document.documentElement.style;
   r.setProperty('--light', light);
   r.setProperty('--dark', dark);
+  for (const [name, value] of [['--hl', t.hl], ['--coord', t.coord]]) value ? r.setProperty(name, value) : r.removeProperty(name);
 }
 
 // Applique le thème enregistré, ou celui que l'utilisateur vient de choisir.

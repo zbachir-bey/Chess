@@ -51,6 +51,21 @@ function knightGeometry() {
   return geo;
 }
 
+function moonGeometry() {
+  const s = new THREE.Shape();
+  const [cx, cy, r] = [0, 0.2, 0.2]; // disque
+  const [ix, iy, ir] = [0.08, 0.257, 0.156]; // creux, vers le haut à droite
+  const d = Math.hypot(ix - cx, iy - cy);
+  const dir = Math.atan2(iy - cy, ix - cx);
+  const a = Math.acos((r * r + d * d - ir * ir) / (2 * r * d));
+  const b = Math.acos((ir * ir + d * d - r * r) / (2 * ir * d));
+  s.absarc(cx, cy, r, dir + a, dir - a + Math.PI * 2, false);
+  s.absarc(ix, iy, ir, dir + Math.PI + b, dir + Math.PI - b, true);
+  const geo = new THREE.ExtrudeGeometry(s, { depth: 0.06, bevelEnabled: true, bevelSize: 0.015, bevelThickness: 0.015, bevelSegments: 3, curveSegments: 24 });
+  geo.translate(0, 0, -0.03);
+  return geo;
+}
+
 // Pièces "maquette" : formes simples et propres, assemblées à partir de volumes de révolution.
 export function buildPiece(type, color) {
   const mat = MAT[color];
@@ -107,11 +122,10 @@ export function buildPiece(type, color) {
     }
     case 'k': {
       g.add(mesh(G('k', () => lathe([[0, 0], [0.37, 0], [0.39, 0.06], [0.29, 0.16], [0.17, 0.5], [0.14, 0.85], [0.26, 1.02], [0.22, 1.1], [0, 1.1]])), mat));
-      const v = mesh(G('kv', () => new THREE.BoxGeometry(0.08, 0.34, 0.08)), mat);
-      v.position.y = 1.27;
-      const hz = mesh(G('kh', () => new THREE.BoxGeometry(0.24, 0.08, 0.08)), mat);
-      hz.position.y = 1.31;
-      g.add(v, hz);
+      // Croissant de lune, comme sur l'échiquier 2D.
+      const m = mesh(G('km', moonGeometry), mat);
+      m.position.y = 1.1;
+      g.add(m);
       break;
     }
   }
