@@ -94,6 +94,18 @@ La précision globale est la moyenne des précisions par coup (formule de Liches
 
 Dans « Importer un PGN », choisir Chess.com ou Lichess et saisir son pseudo récupère les 30 dernières parties d'échecs standard (API publiques, sans compte ni clé). Le navigateur contacte directement ces sites.
 
+## Exercices
+
+L'onglet « Exercices » récupère les 30 dernières parties d'un pseudo et transforme ses erreurs en exercices. Tout se passe dans le navigateur, sans compte.
+
+- **Tri** : toute la partie à profondeur 12, puis vérification à profondeur 16 des seuls coups suspects. Une erreur est confirmée à partir de 10 points de chances de gain perdus. Réglages dans `SCAN` (`src/training/scan.js`).
+- **Trois consignes** : « Trouve le meilleur coup » quand un ou deux coups seulement sont bons, « Punis l'erreur » (on joue le camp adverse) quand plusieurs coups se valaient, « Retrouve le coup de ta note » quand la partie a quitté une note d'ouverture.
+- **Réponses** : tout coup à moins de 5 points du meilleur est accepté. Un coup imprévu est évalué sur place.
+- **Motifs** : mat, pièce en prise, fourchette, subis ou ratés ; à défaut, « gain tactique ». Un motif est dit récurrent à partir de 3 fois dans 3 parties, sur les 30 dernières.
+- **Rythme** : 5 exercices par jour. Une réussite revient après 1, 3, 7, 21 puis 60 jours, un échec le lendemain.
+
+Les données sont dans la base IndexedDB `chess-training` (voir `src/training/store.js`) : identifiants stables et date de modification sur chaque fiche, pour pouvoir les envoyer vers un compte plus tard.
+
 ## Rapidité
 
 Plusieurs moteurs tournent en parallèle, un par position : jusqu'à 6 sur ordinateur et 3 sur téléphone, selon le nombre de cœurs. Le moteur oublie tout entre deux recherches, donc une même partie reçoit les mêmes notes sur tous les appareils. Les revérifications sont plafonnées à 1 million de positions explorées (`RECHECK_NODES` dans `src/analysis.js`), pour qu'une seule position compliquée ne bloque pas l'analyse.
@@ -117,6 +129,7 @@ Pour utiliser la version complète (94 Mo, plus lente à charger) : copie `stock
 - `src/book.js`, `src/book-data.js` : théorie d'ouverture (`book-data.js` est généré par `scripts/build-book.mjs`)
 - `src/history.js` : répétitions de position (une partie nulle par répétition finit à 0.0)
 - `src/notes-store.js` : enregistrement des notes (plusieurs onglets, restauration d'un fichier)
+- `src/training/` : exercices (`scan.js` tri des parties, `motifs.js` motifs d'erreur, `openings.js` lien avec les notes, `review.js` calendrier et séance, `store.js` stockage, `ui.js` écran)
 - `src/evalcache.js` : mémoire des évaluations (navigateur)
 - `src/import-api.js` : import par pseudo (Chess.com, Lichess)
 - `npm test` : tests automatiques, lancés aussi avant chaque publication
@@ -130,7 +143,7 @@ Pour utiliser la version complète (94 Mo, plus lente à charger) : copie `stock
 
 ## Pistes pour la suite
 
-Notes personnelles par ouverture (PGN avec commentaires), exercices tirés de tes propres erreurs, comparaison avec des parties de grands joueurs (API Opening Explorer de Lichess).
+Problèmes de la base Lichess (CC0) sur les motifs à travailler, comptes utilisateurs, comparaison avec des parties de grands joueurs (API Opening Explorer de Lichess).
 
 ## Crédits
 

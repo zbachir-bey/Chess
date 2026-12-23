@@ -5,7 +5,7 @@ import { Chess } from 'chess.js';
 
 const VAL = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 0 };
 const PIECE_FR = { p: 'pion', n: 'cavalier', b: 'fou', r: 'tour', q: 'dame', k: 'roi' };
-const SIDE_FR = { w: 'Blancs', b: 'Noirs' };
+export const SIDE_FR = { w: 'Blancs', b: 'Noirs' };
 
 export const uciMove = (u) => ({ from: u.slice(0, 2), to: u.slice(2, 4), promotion: u.length > 4 ? u[4] : undefined });
 export const moveUci = (m) => m.from + m.to + (m.promotion || '');

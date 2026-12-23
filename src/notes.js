@@ -1,6 +1,7 @@
 import { Chess } from 'chess.js';
 import { Board2D } from './boards/board2d.js';
 import { parseFen } from './boards/reconcile.js';
+import { epdKey } from './book-hash.js';
 import { pieceUrl, onThemeChange } from './themes.js';
 import { attachBoardInput } from './board-input.js';
 import { askPromotion, closePromotion, isPromotion } from './promotion.js';
@@ -431,10 +432,10 @@ export function initNotes() {
     el.innerHTML = train.msg;
   }
   const turnOf = (n) => n.fen.split(' ')[1];
-  function trainStart() {
+  function trainStart(from = [note.root]) {
     if (!note.root.children.length) return alert('Ajoute d\'abord quelques coups à cette note.');
     train = { msg: '', state: '' };
-    path = [note.root];
+    path = from;
     sel = null;
     refresh(false);
     trainAdvance();
@@ -573,6 +574,22 @@ export function initNotes() {
     show() {
       if (note) refresh(false);
       else showHome();
+    },
+    // Ouvre une note et lance la révision à la position donnée (clé epdKey), ou au début si elle n'y est plus.
+    reviewAt(id, key) {
+      notes = loadNotes(storage);
+      openNote(id);
+      if (!note) return;
+      const find = (trail) => {
+        const n = trail[trail.length - 1];
+        if (n.children.length && epdKey(n.fen) === key) return trail;
+        for (const k of n.children) {
+          const r = find([...trail, k]);
+          if (r) return r;
+        }
+        return null;
+      };
+      trainStart(find([note.root]) || [note.root]);
     },
   };
 }

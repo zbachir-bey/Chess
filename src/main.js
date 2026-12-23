@@ -13,6 +13,7 @@ import { askPromotion, closePromotion, isPromotion } from './promotion.js';
 import { loadSession, packSession, saveSession, unpackVariation } from './session.js';
 import { loadBook } from './book.js';
 import { SOURCES, bookMoves, cachedStats, canLogin, fetchStats, finishLogin, getToken, loginUrl, logout, openingName } from './explorer.js';
+import { initTraining } from './training/ui.js';
 
 const EXAMPLE = `[Event "Opéra de Paris"]
 [Site "Paris FRA"]
@@ -1052,15 +1053,25 @@ themeSel.onchange = () => applyTheme(themeSel.value);
 applyTheme(getThemeId());
 
 const notesApi = initNotes();
+const trainingApi = initTraining($('#tab-exercices'), {
+  getEngine,
+  reviewNote: (id, key) => {
+    showTab('notes');
+    notesApi.reviewAt(id, key);
+  },
+});
+function showTab(tab) {
+  state.tab = tab;
+  document.querySelectorAll('#tabs button').forEach((x) => x.classList.toggle('on', x.dataset.tab === tab));
+  for (const t of ['analyse', 'notes', 'exercices']) $(`#tab-${t}`).classList.toggle('hidden', t !== tab);
+  document.querySelectorAll('#viewSwitch, #flipBtn, #importBtn, #engineStatus').forEach((x) => x.classList.toggle('hidden', tab !== 'analyse'));
+}
 $('#tabs').onclick = (e) => {
   const b = e.target.closest('button[data-tab]');
   if (!b) return;
-  state.tab = b.dataset.tab;
-  document.querySelectorAll('#tabs button').forEach((x) => x.classList.toggle('on', x === b));
-  $('#tab-analyse').classList.toggle('hidden', state.tab !== 'analyse');
-  $('#tab-notes').classList.toggle('hidden', state.tab !== 'notes');
-  document.querySelectorAll('#viewSwitch, #flipBtn, #importBtn, #engineStatus').forEach((x) => x.classList.toggle('hidden', state.tab !== 'analyse'));
+  showTab(b.dataset.tab);
   if (state.tab === 'notes') notesApi.show();
+  if (state.tab === 'exercices') trainingApi.show();
 };
 
 /* ---------- Démarrage ---------- */

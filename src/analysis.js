@@ -36,7 +36,7 @@ export function parsePgn(pgn) {
   };
 }
 
-const eloOf = (game, color) => {
+export const eloOf = (game, color) => {
   const h = game.headers || {};
   const v = Number(color === 'w' ? h.WhiteElo : h.BlackElo);
   return isFinite(v) && v > 0 ? v : undefined;
@@ -57,6 +57,18 @@ async function rawEval(ask, pos, depth, multipv = 1) {
   const hit = await cacheGet(key);
   if (hit) return hit;
   return search(ask, key, [fen, depth, multipv, pos.replay]);
+}
+
+// Évalue la position i d'une partie, pour un usage hors de l'analyse affichée (exercices). Une recherche
+// interrompue par l'analyse d'une autre partie est relancée. Renvoie null si l'appelant s'est arrêté.
+export async function evaluateAt(engine, game, i, { depth, multipv = 1, nodes, priority = 0, stopped = () => false }) {
+  const line = fullLine(game);
+  const ask = { engine, stopped, nodes, priority };
+  while (!stopped()) {
+    const rec = await rawEval(ask, positionAt(line, line.offset + i), depth, multipv);
+    if (!rec.stale) return rec;
+  }
+  return null;
 }
 
 // Recherches en cours, par moteur : deux demandes de la même position partagent la même recherche.

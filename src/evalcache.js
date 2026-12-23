@@ -72,6 +72,7 @@ const slim = (r) => ({
   pv: (r.pv || []).slice(0, 10),
   depth: r.depth,
   ...(r.alt !== undefined ? { alt: r.alt ? { cp: r.alt.cp, best: r.alt.best, pv: (r.alt.pv || []).slice(0, 6), depth: r.alt.depth } : null } : {}),
+  ...(r.lines ? { lines: r.lines.map((l) => ({ cp: l.cp, best: l.best })) } : {}),
 });
 
 export function cachePut(key, rec) {

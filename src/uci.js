@@ -57,6 +57,8 @@ export function searchPosition(send, subscribe, fen, depth, multipv = 1, history
         if (multipv > 1) {
           const second = lines.get(2);
           rec.alt = second && second.pv.length ? { ...toWhiteRecord({ ...second, best: second.pv[0] }, fen) } : null;
+          // Au-delà de deux lignes (exercices) : toutes les lignes, de la meilleure à la moins bonne.
+          if (multipv > 2) rec.lines = [...lines.entries()].sort((a, b) => a[0] - b[0]).map(([, l]) => toWhiteRecord({ ...l, best: l.pv[0] }, fen));
         }
         resolve(rec);
       }
