@@ -26,23 +26,28 @@ Pour régénérer le fichier unique après une modification : `npm run build:sin
 ## En cas de problème
 
 - **La page ne réagit pas** : tu as probablement ouvert `index.html` directement. Utilise `analyse-echecs.html`, ou `npm run dev`.
-- **Indicateur "Moteur" en haut à droite** : "chargement" puis "prêt". Au survol, il indique quelle solution a été utilisée. Stockfish se charge d'abord depuis son fichier, puis, si ça échoue, depuis la copie embarquée dans la page : tu n'as rien à faire.
+- **Indicateur « Moteur » dans les Réglages** : "chargement" puis "prêt". Au survol, il indique quelle solution a été utilisée. Stockfish se charge d'abord depuis son fichier, puis, si ça échoue, depuis la copie embarquée dans la page : tu n'as rien à faire.
 - **"Moteur : erreur"** : le navigateur bloque les Workers (mode de navigation très restreint, ou navigateur très ancien). Essaie un autre navigateur et préviens-moi du message affiché.
 
 ## Utiliser
 
-1. Clique sur "Importer un PGN" : saisis ton pseudo Chess.com ou Lichess pour récupérer tes dernières parties, ou colle la partie, ou charge le fichier .pgn. Un fichier avec plusieurs parties (export mensuel Chess.com, par exemple) est accepté : tu choisis la partie dans la liste.
+Trois onglets : **Exercices** (accueil), **Analyse** et **Notes**. Ils sont en bas de l'écran sur téléphone, et disparaissent pendant une partie ou une séance pour laisser la place à l'échiquier.
+
+1. Dans Exercices, donne ton pseudo Chess.com ou Lichess : tes parties récentes sont analysées et apparaissent aussi dans Analyse, « Mes parties ». Pour une seule partie, « Importer une partie » accepte un pseudo, un PGN collé ou un fichier .pgn.
 2. L'analyse démarre : les coups se colorent au fur et à mesure.
-3. Navigue avec les boutons, les flèches du clavier (gauche/droite, Origine/Fin), en cliquant un coup dans la liste ou sur la courbe d'évaluation.
-4. "Plateau 2D" / "Plateau 3D" pour changer d'échiquier. En 3D : clic gauche pour tourner, molette pour zoomer. `F` retourne l'échiquier.
-5. La flèche verte montre le meilleur coup de Stockfish dans la position affichée (désactivable).
+3. « Erreur suivante » va droit au prochain coup à revoir (les tiens si ton pseudo est connu, sinon ceux des deux camps). Navigue aussi avec les boutons, le clavier (gauche/droite, Origine/Fin), la liste des coups ou la courbe.
+4. Le commentaire tient en une phrase, le détail est sous « Pourquoi ? ». « M'entraîner sur cette position » en fait un exercice immédiat, hors calendrier.
+5. La flèche verte montre le coup qu'il fallait jouer après une erreur, sinon le meilleur coup de la position.
+6. Le bouton Réglages (en haut à droite) regroupe l'échiquier, la vue 2D ou 3D, la flèche, la bulle d'explication et la réponse de Stockfish en variante. `F` retourne l'échiquier.
+
+Les coups sont affichés en notation française (R, D, T, F, C) ; les PGN restent en notation anglaise, la norme (`src/fr.js`). L'affichage suit le mode clair ou sombre de l'appareil.
 
 Exporter une partie depuis Chess.com : ouvrir la partie, icône de partage, onglet PGN.
 
 ## Variantes
 
 - Glisse une pièce, ou clique dessus puis sur une case (2D ou 3D) : tu joues un coup depuis la position affichée. À la promotion, tu choisis la pièce.
-- "Voir ce qu'il fallait jouer" et "Jouer la meilleure suite" rejouent la ligne de Stockfish pas à pas.
+- « Jouer la suite de… » et « Jouer la meilleure suite » rejouent la ligne de Stockfish pas à pas.
 - Chaque coup des lignes affichées (« À la place », « Suite probable », « Meilleure suite ») est cliquable : l'échiquier va directement à cette position.
 - "Stockfish répond à mes coups" : le moteur réplique à chacun de tes coups en variante.
 - "Retour à la partie" quitte la variante. Les variantes sont analysées à la profondeur 16 au maximum.
@@ -68,9 +73,9 @@ Dans une note d'étude, les flèches et cercles sont enregistrés avec le coup, 
 
 ## Ouvertures
 
-La carte « Ouverture » donne le nom de l'ouverture et les suites connues de la théorie, sans compte ni réseau (base Lichess embarquée, CC0).
+Le volet « Ouverture » donne le nom de l'ouverture et les suites connues de la théorie, sans compte ni réseau (base Lichess embarquée, CC0).
 
-Les statistiques viennent de l'Opening Explorer de Lichess : pendant l'ouverture, la position affichée lui est envoyée. Les parties de maîtres s'affichent sans compte (constaté en décembre 2026, alors que la documentation de Lichess demande une connexion : si Lichess la rend obligatoire, la carte la propose). Les statistiques par niveau exigent un compte Lichess gratuit ; chaque visiteur se connecte avec le sien : OAuth 2 avec PKCE, sans aucun droit demandé. Il n'y a ni clé ni jeton dans le site ; celui du visiteur reste dans son navigateur et « Déconnecter Lichess » le révoque. La connexion est indisponible dans le fichier unique ouvert par double-clic, faute d'adresse de retour. Code : `src/explorer.js`.
+Les statistiques viennent de l'Opening Explorer de Lichess : la position affichée ne lui est envoyée que si ce volet est ouvert, pendant l'ouverture. Les parties de maîtres s'affichent sans compte (constaté en décembre 2026, alors que la documentation de Lichess demande une connexion : si Lichess la rend obligatoire, le volet la propose). Les statistiques par niveau exigent un compte Lichess gratuit ; chaque visiteur se connecte avec le sien : OAuth 2 avec PKCE, sans aucun droit demandé. Il n'y a ni clé ni jeton dans le site ; celui du visiteur reste dans son navigateur et « Déconnecter Lichess » le révoque. La connexion est indisponible dans le fichier unique ouvert par double-clic, faute d'adresse de retour. Code : `src/explorer.js`.
 
 ## Notation des coups
 
@@ -99,7 +104,7 @@ La précision globale est la moyenne des précisions par coup (formule de Liches
 
 ## Import par pseudo
 
-Dans « Importer un PGN », choisir Chess.com ou Lichess et saisir son pseudo récupère les 30 dernières parties d'échecs standard (API publiques, sans compte ni clé). Le navigateur contacte directement ces sites.
+Dans « Importer une partie », choisir Chess.com ou Lichess et saisir son pseudo récupère les 30 dernières parties d'échecs standard (API publiques, sans compte ni clé). Le navigateur contacte directement ces sites.
 
 ## Exercices
 
@@ -122,7 +127,7 @@ Chaque évaluation est mémorisée dans le navigateur (IndexedDB) : une partie d
 
 ## Précision de l'analyse
 
-Le menu "Précision" règle la profondeur de recherche (14 par défaut). Les erreurs et gaffes sont revérifiées 4 niveaux plus profond (22 au maximum). Le moteur par défaut est la version légère de Stockfish 19 (1,7 Mo), très au-dessus d'un humain mais moins fort que la version complète. À basse profondeur, il arrive qu'il rate une combinaison de mat ; augmente la profondeur pour les parties importantes.
+Le menu « Précision » de la fenêtre d'import règle la profondeur de recherche (14 par défaut). Les erreurs et gaffes sont revérifiées 4 niveaux plus profond (22 au maximum). Le moteur par défaut est la version légère de Stockfish 19 (1,7 Mo), très au-dessus d'un humain mais moins fort que la version complète. À basse profondeur, il arrive qu'il rate une combinaison de mat ; augmente la profondeur pour les parties importantes.
 
 Pour utiliser la version complète (94 Mo, plus lente à charger) : copie `stockfish-19-single.js` et `stockfish-19-single.wasm` depuis `node_modules/stockfish/bin/` dans `public/stockfish/`, puis change `ENGINE_FILE` dans `src/engine.js`.
 
@@ -148,6 +153,8 @@ Pour utiliser la version complète (94 Mo, plus lente à charger) : copie `stock
 - `src/facts.js` : commentaires automatiques (sans IA)
 - `npm run facts-test` : test des faits sans navigateur
 - `src/main.js` : interface
+- `src/style.css` : couleurs, police et rayons sont des variables en tête de fichier (clair, puis sombre)
+- `src/themes.js` : couleurs des échiquiers et des pièces
 - `npm run selftest` : analyse de la partie de l'Opéra en ligne de commande, sans navigateur
 
 ## Pistes pour la suite
@@ -161,3 +168,5 @@ Positions d'ouverture : base lichess-org/chess-openings (CC0).
 Problèmes : database.lichess.org (CC0).
 
 Pièces d'échecs "cburnett" de Colin M. L. Burnett (Wikimedia Commons), licence CC BY-SA 3.0, fou modifié (sans croix).
+
+Polices : Figtree et Bricolage Grotesque, licence SIL OFL 1.1.

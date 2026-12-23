@@ -53,6 +53,16 @@ export function sideOf(headers, user) {
   return null;
 }
 
+// Texte PGN d'une partie enregistrée, pour la rouvrir dans l'analyse.
+export function gamePgn(g) {
+  const c = new Chess();
+  for (const u of g.ucis) c.move({ from: u.slice(0, 2), to: u.slice(2, 4), promotion: u[4] });
+  const h = { White: g.white, Black: g.black, Result: g.result, Date: (g.date || '').replace(/-/g, '.') };
+  if (g.elo) h[g.color === 'w' ? 'WhiteElo' : 'BlackElo'] = String(g.elo);
+  for (const [k, v] of Object.entries(h)) if (v) c.setHeader(k, v);
+  return c.pgn();
+}
+
 // Difficulté de départ, de 1 à 5, à partir de la réponse attendue. Un exercice tiré d'une partie n'est
 // joué que par son auteur : impossible de le classer d'après les réussites des autres.
 export function levelOf(fen, answers, pv) {

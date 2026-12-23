@@ -249,8 +249,9 @@ export class Board2D {
     el.style.background = this.badge.color;
     el.style.width = el.style.height = size + 'px';
     el.style.fontSize = size * 0.52 + 'px';
-    el.style.left = (x + 1) * this.sq - size * 0.72 + 'px';
-    el.style.top = y * this.sq - size * 0.28 + 'px';
+    // Au bord de l'échiquier, la pastille reste entière.
+    el.style.left = Math.min((x + 1) * this.sq - size * 0.72, 8 * this.sq - size) + 'px';
+    el.style.top = Math.max(0, y * this.sq - size * 0.28) + 'px';
   }
 
   refreshPieces() {

@@ -4,6 +4,9 @@ import './training.css';
 import { Chess } from 'chess.js';
 import { attachBoardInput } from '../board-input.js';
 import { Board2D } from '../boards/board2d.js';
+import { fr } from '../fr.js';
+import { miniBoard } from '../miniboard.js';
+import { onThemeChange } from '../themes.js';
 import { askPromotion, closePromotion, isPromotion } from '../promotion.js';
 import { evaluateAt, parsePgn } from '../analysis.js';
 import { winPct } from '../classify.js';
@@ -13,7 +16,7 @@ import { loadNotes, uid } from '../notes-store.js';
 import { loadBank, pickBank } from './bank.js';
 import { MOTIFS } from './motifs.js';
 import { SCAN, gameId, scanGame, sideOf } from './scan.js';
-import { buildSession, dayOf, latest, profile, schedule, targetLevel, SESSION_SIZE, WINDOW } from './review.js';
+import { buildSession, dayOf, daysBetween, latest, profile, schedule, targetLevel, SESSION_SIZE, WINDOW } from './review.js';
 import { advice, departures, noteExercises } from './openings.js';
 import { openStore, saveAnswer, saveScan, withProgress } from './store.js';
 
@@ -37,19 +40,26 @@ const MIN_PLIES = 10;
 const NOTE_MAX_LOSS = 10; // un coup de note qui perd plus que cela n'est pas fait réviser
 const TASK = { find: 'Trouve le meilleur coup', punish: "Punis l'erreur", note: 'Retrouve le coup de ta note', bank: 'Trouve le meilleur coup' };
 const BANK_LABEL = { mate: 'Mat', fork: 'Fourchette', capture: 'Pièce en prise', tactic: 'Gain tactique' };
+const frHtml = (s) => esc(fr(s)); // texte contenant des coups
+const ICON = {
+  quit: '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>',
+};
 const fold = (n, one, many) => `${n} ${n > 1 ? many : one}`;
 const moveNo = (ply) => `${Math.floor(ply / 2) + 1}${ply % 2 ? '...' : '.'}`;
 const frDate = (d) => (/^\d{4}-\d\d-\d\d$/.test(d) ? d.split('-').reverse().join('/') : '');
 
-export function initTraining(host, { getEngine, reviewNote }) {
+// onRun : prévient la page quand une séance commence ou se termine.
+export function initTraining(host, { getEngine, reviewNote, onRun = () => {}, openImport, openExample }) {
   host.innerHTML = `
     <section class="tr-home"></section>
     <section class="tr-play hidden">
+      <div class="tr-bar"></div>
       <div class="tr-board"><div class="tr-boardhost"></div></div>
-      <div class="tr-side card"></div>
+      <div class="tr-side"></div>
     </section>`;
   const home = host.querySelector('.tr-home');
   const play = host.querySelector('.tr-play');
+  const bar = host.querySelector('.tr-bar');
   const side = host.querySelector('.tr-side');
   const boardHost = host.querySelector('.tr-boardhost');
 
@@ -61,6 +71,7 @@ export function initTraining(host, { getEngine, reviewNote }) {
   let badNotes = []; // coups de note que Stockfish déconseille
   let board = null;
   let run = null; // séance en cours
+  let editing = false; // formulaire de pseudo ouvert
 
   const player = () => {
     const [site, ...name] = (pref.get(PLAYER) || '').split(':');
@@ -94,54 +105,81 @@ export function initTraining(host, { getEngine, reviewNote }) {
   }
 
   /* ---------- Accueil ---------- */
-  function renderHome() {
+  function importForm(label, primary) {
     const p = player();
+    const site = (p && p.site) || pref.get('chess.apiSite') || 'chesscom';
+    const off = scan ? ' disabled' : '';
+    return `<form class="tr-form">
+      <div class="seg" role="radiogroup" aria-label="Site de jeu">${Object.entries(SITES).map(([k, s]) => `<label><input type="radio" name="site" value="${k}"${k === site ? ' checked' : ''}${off} /><span>${esc(s.label)}</span></label>`).join('')}</div>
+      <label class="field">Ton pseudo<input name="user" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" value="${esc((p && p.name) || pref.get('chess.apiUser') || '')}"${off} /></label>
+      ${scan ? '<button type="button" data-act="stop">Arrêter</button>' : `<button class="${primary ? 'primary big' : ''}">${label}</button>`}
+    </form>`;
+  }
+  const status = () => `<p class="tr-status" role="status">${esc(scan ? scan.text : notice)}</p>`;
+  const storageNote = () =>
+    store.persistent ? '' : '<p class="muted small">Ce navigateur ne permet pas de garder tes données (navigation privée ?) : tout sera perdu en fermant la page.</p>';
+
+  // Première visite : dire à quoi sert le site, et ne demander qu'un pseudo.
+  function welcome() {
+    return `<div class="tr-welcome"><h1>Rejoue tes erreurs, jusqu'à ne plus les faire</h1>
+      <p class="intro">Donne ton pseudo. Le site analyse tes ${WINDOW} dernières parties et prépare ${SESSION_SIZE} exercices par jour à partir de tes positions.</p>
+      ${importForm('Analyser mes parties', true)}${status()}
+      <div class="links"><button class="link" data-act="paste">Coller une partie (PGN)</button><button class="link" data-act="example">Voir un exemple d'analyse</button></div>
+      <p class="muted small">Sans compte : tout reste dans ce navigateur, sur cet appareil.</p>${storageNote()}</div>`;
+  }
+
+  function renderHome() {
+    if (!data.games.length) {
+      home.innerHTML = welcome();
+      return;
+    }
     const today = dayOf();
     const done = data.answers.filter((a) => a.day === today).length;
     const next = session();
     const prof = profile(data.games, today).slice(0, 6);
     const n = Math.min(data.games.length, WINDOW);
-    let h = `<div class="tr-head"><h1>Exercices</h1><p class="muted">Tes erreurs, tirées de tes propres parties, et des problèmes sur les mêmes motifs.</p></div>`;
+    const p = player();
 
-    h += '<div class="card tr-import"><form class="tr-form">';
-    const site = (p && p.site) || pref.get('chess.apiSite') || 'chesscom';
-    h += `<select name="site" aria-label="Site"${scan ? ' disabled' : ''}>${Object.entries(SITES).map(([k, s]) => `<option value="${k}"${k === site ? ' selected' : ''}>${esc(s.label)}</option>`).join('')}</select>`;
-    h += `<input name="user" type="text" placeholder="Ton pseudo" aria-label="Ton pseudo" autocomplete="off" autocapitalize="off" spellcheck="false" value="${esc((p && p.name) || pref.get('chess.apiUser') || '')}"${scan ? ' disabled' : ''} />`;
-    h += scan ? '<button type="button" data-act="stop">Arrêter</button>' : `<button class="${data.games.length ? '' : 'primary'}">${data.games.length ? 'Chercher mes nouvelles parties' : `Analyser mes ${WINDOW} dernières parties`}</button>`;
-    h += `</form><p class="tr-status" role="status">${esc(scan ? scan.text : notice)}</p></div>`;
+    let h = '<section class="card tr-today">';
+    if (next.length) h += miniBoard(next[0].fen, next[0].fen.split(' ')[1] === 'b');
+    h += '<div class="tr-today-text">';
+    if (next.length && done >= SESSION_SIZE) h += `<h1>Séance du jour faite</h1><p>${fold(done, 'exercice travaillé', 'exercices travaillés')} aujourd'hui. Tu peux continuer, ou revenir demain.</p>`;
+    else if (next.length) h += `<h1>Séance du jour</h1><p>${fold(next.length, 'position', 'positions')} à résoudre${done ? `, ${done} déjà ${done > 1 ? 'faites' : 'faite'}` : ''}.</p>`;
+    else h += `<h1>Rien à travailler pour l'instant</h1><p>${data.exercises.length ? 'Tes exercices reviendront dans les prochains jours.' : 'Aucune erreur exploitable dans ces parties.'} Joue de nouvelles parties, puis relance la recherche.</p>`;
+    if (next.length) h += `<button class="big ${done >= SESSION_SIZE ? '' : 'primary'}" data-act="start">${done >= SESSION_SIZE ? 'Continuer' : done ? 'Reprendre' : 'Commencer'}</button>`;
+    h += '</div></section><div class="tr-lists">';
 
-    if (data.games.length) {
-      h += '<div class="card tr-today"><div>';
-      if (next.length && done >= SESSION_SIZE) h += `<h2>Séance du jour faite</h2><p class="muted">${fold(done, 'exercice travaillé', 'exercices travaillés')} aujourd'hui. Tu peux continuer, ou revenir demain.</p>`;
-      else if (next.length) h += `<h2>Séance du jour</h2><p class="muted">${fold(next.length, 'exercice', 'exercices')}${done ? `, ${done} déjà ${done > 1 ? 'faits' : 'fait'}` : ', environ 5 minutes'}.</p>`;
-      else h += `<h2>Rien à travailler pour l'instant</h2><p class="muted">${data.exercises.length ? 'Tes exercices reviendront dans les prochains jours.' : "Aucune erreur exploitable dans ces parties."} Joue de nouvelles parties, puis relance la recherche.</p>`;
-      h += '</div>';
-      if (next.length) h += `<button class="${done >= SESSION_SIZE ? '' : 'primary'}" data-act="start">${done >= SESSION_SIZE ? 'Continuer' : done ? 'Reprendre' : 'Commencer'}</button>`;
-      h += '</div>';
+    h += '<section class="card"><h2>Tes erreurs qui reviennent</h2>';
+    h += prof.length
+      ? '<ul class="tr-list">' +
+        prof.map((m) => `<li><div><b>${esc(m.count > 1 ? MOTIFS[m.id].plural : MOTIFS[m.id].label)}</b><span class="muted">${m.count} fois, dans ${fold(m.games, 'partie', 'parties')}</span></div><span class="tr-tag${m.recurring ? ' hot' : ''}">${m.recurring ? 'Récurrente' : 'À surveiller'}</span></li>`).join('') +
+        '</ul>'
+      : '<p class="muted">Aucun motif reconnu pour l\'instant.</p>';
+    h += '</section>';
 
-      h += `<div class="card"><h3>Erreurs récurrentes, ${n > 1 ? `${n} dernières parties` : 'dernière partie'}</h3>`;
-      h += prof.length
-        ? '<ul class="tr-list">' +
-          prof.map((m) => `<li><b>${esc(m.count > 1 ? MOTIFS[m.id].plural : MOTIFS[m.id].label)}</b><span class="muted">${m.count} fois, dans ${fold(m.games, 'partie', 'parties')}</span><span class="tr-tag${m.recurring ? ' hot' : ''}">${m.recurring ? 'Récurrente' : 'À surveiller'}</span></li>`).join('') +
-          '</ul>'
-        : '<p class="muted">Aucun motif reconnu pour l\'instant.</p>';
-      h += '</div>';
-
-      if (data.tips.length || badNotes.length) {
-        h += '<div class="card"><h3>Ouvertures à revoir</h3><ul class="tr-list">';
-        data.tips.slice(0, 5).forEach((t, i) => {
-          const expected = t.moves.map((m) => m.san).join(' ou ');
-          const text =
-            t.by === 'me'
-              ? `Tu joues ${moveNo(t.ply)}${t.playedSan} au lieu de ${expected}${t.count > 1 ? `, ${t.count} fois` : ''}.`
-              : `Ton adversaire joue ${moveNo(t.ply)}${t.playedSan}, ${t.count} fois : ce coup n'est pas dans ta note.`;
-          h += `<li><b>${esc(t.name)}</b><span class="muted">${esc(text)}</span><button data-tip="${i}">${t.by === 'me' ? 'Réviser' : 'Ouvrir la note'}</button></li>`;
-        });
-        for (const b of badNotes) h += `<li><b>${esc(b.name)}</b><span class="muted">${esc(`Vérifie ${b.san} : Stockfish lui préfère ${b.best}. Je ne le fais pas réviser.`)}</span></li>`;
-        h += '</ul></div>';
-      }
+    if (data.tips.length || badNotes.length) {
+      h += '<section class="card"><h2>Ouvertures à revoir</h2><ul class="tr-list">';
+      data.tips.slice(0, 5).forEach((t, i) => {
+        const expected = t.moves.map((m) => m.san).join(' ou ');
+        const text =
+          t.by === 'me'
+            ? `Tu joues ${moveNo(t.ply)}${t.playedSan} au lieu de ${expected}${t.count > 1 ? `, ${t.count} fois` : ''}.`
+            : `Ton adversaire joue ${moveNo(t.ply)}${t.playedSan}, ${t.count} fois : ce coup n'est pas dans ta note.`;
+        h += `<li><div><b>${esc(t.name)}</b><span class="muted">${frHtml(text)}</span></div><button data-tip="${i}">${t.by === 'me' ? 'Réviser' : 'Ouvrir la note'}</button></li>`;
+      });
+      for (const b of badNotes) h += `<li><div><b>${esc(b.name)}</b><span class="muted">${frHtml(`Vérifie ${b.san} : Stockfish lui préfère ${b.best}. Je ne le fais pas réviser.`)}</span></div></li>`;
+      h += '</ul></section>';
     }
-    h += `<p class="muted small">${store.persistent ? 'Tes exercices et ta progression sont gardés dans ce navigateur, sur cet appareil. Effacer ses données les supprime.' : 'Ce navigateur ne permet pas de garder tes données (navigation privée ?) : tout sera perdu en fermant la page.'}</p>`;
+    h += '</div>';
+
+    // Pied : parties suivies, et recherche des nouvelles.
+    h += '<div class="tr-foot">';
+    if (editing || (scan && !p)) h += importForm('Analyser mes parties', false);
+    else {
+      h += `<p class="muted">${n > 1 ? `${n} parties analysées` : '1 partie analysée'}, ${esc(SITES[p.site].label)}, « ${esc(p.name)} ».</p>`;
+      h += scan ? '<button data-act="stop">Arrêter</button>' : '<button data-act="refresh">Chercher mes nouvelles parties</button><button data-act="edit">Changer de pseudo</button>';
+    }
+    h += `${status()}<p class="muted small">Tout est gardé dans ce navigateur, sur cet appareil. Effacer ses données supprime tes exercices.</p>${storageNote()}</div>`;
     home.innerHTML = h;
   }
 
@@ -175,6 +213,7 @@ export function initTraining(host, { getEngine, reviewNote }) {
     play.classList.add('hidden');
     home.classList.remove('hidden');
     renderHome();
+    onRun();
   }
 
   home.addEventListener('submit', (e) => {
@@ -187,6 +226,14 @@ export function initTraining(host, { getEngine, reviewNote }) {
     if (!b) return;
     if (b.dataset.act === 'stop' && scan) scan.stop();
     else if (b.dataset.act === 'start') start();
+    else if (b.dataset.act === 'paste') openImport();
+    else if (b.dataset.act === 'example') openExample();
+    else if (b.dataset.act === 'refresh') importGames(player().site, player().name);
+    else if (b.dataset.act === 'edit') {
+      editing = true;
+      renderHome();
+      home.querySelector('[name="user"]').focus();
+    }
     else if (b.dataset.tip) {
       const t = data.tips[Number(b.dataset.tip)];
       reviewNote(t.noteId, t.key);
@@ -200,6 +247,7 @@ export function initTraining(host, { getEngine, reviewNote }) {
       notice = 'Entre ton pseudo.';
       return renderHome();
     }
+    editing = false;
     const ctl = new AbortController();
     const me = (scan = { text: 'Recherche des parties...', stop: () => ctl.abort() });
     const key = `${site}:${name.toLowerCase()}`;
@@ -292,7 +340,11 @@ export function initTraining(host, { getEngine, reviewNote }) {
     }
     list = session();
     if (!list.length) return renderHome();
-    run = { list, i: 0, ok: 0, answered: 0 };
+    begin({ list });
+  }
+
+  function begin(opts) {
+    run = { i: 0, ok: 0, answered: 0, log: [], ...opts };
     home.classList.add('hidden');
     play.classList.remove('hidden');
     if (!board) {
@@ -305,11 +357,13 @@ export function initTraining(host, { getEngine, reviewNote }) {
       });
     }
     open();
+    onRun();
   }
 
   function open() {
     closePromotion();
     const x = run.list[run.i];
+    play.classList.remove('summary');
     // state : 'ask' (à toi), 'busy' (vérification), 'done' (réponse donnée)
     // fen, answers et step avancent quand un problème demande plusieurs coups.
     Object.assign(run, { x, fen: x.fen, answers: x.answers, step: 0, state: 'ask', failed: false, sel: null, msg: '', tone: '' });
@@ -321,7 +375,7 @@ export function initTraining(host, { getEngine, reviewNote }) {
     board.setHints(null, []);
     board.setHighlight(last ? { from: last.slice(0, 2), to: last.slice(2, 4) } : null);
     renderSide();
-    play.scrollIntoView({ block: 'nearest' });
+    scrollTo(0, 0);
   }
 
   function isMovable(sq) {
@@ -420,6 +474,7 @@ export function initTraining(host, { getEngine, reviewNote }) {
     run.failed = !ok;
     run.answered++;
     if (ok) run.ok++;
+    if (run.adhoc) return; // exercice lancé depuis l'analyse : hors calendrier
     const day = dayOf();
     const progress = schedule(x.progress, ok, day);
     const entry = { id: uid(), exerciseId: x.id, day, at: Date.now(), ok, level: x.level, type: x.type };
@@ -428,6 +483,7 @@ export function initTraining(host, { getEngine, reviewNote }) {
     } catch {
       run.unsaved = true;
     }
+    run.log.push({ x, ok, progress });
     data.answers.push(entry);
     data.exercises = [...data.exercises.filter((y) => y.id !== x.id), { ...x, progress }];
   }
@@ -435,7 +491,7 @@ export function initTraining(host, { getEngine, reviewNote }) {
   function finish(m, solved) {
     const { x } = run;
     run.state = 'done';
-    run.msg = solved ? (run.failed ? `Oui, ${m.san}. Cet exercice reviendra demain.` : `Bien joué : ${m.san}.`) : `Il fallait jouer ${m.san}.`;
+    run.msg = solved ? (run.failed ? `Oui, ${m.san}` : `Juste, ${m.san}`) : `Il fallait jouer ${m.san}`;
     run.tone = solved && !run.failed ? 'good' : 'bad';
     renderSide();
     const next = side.querySelector('[data-act="next"]');
@@ -462,56 +518,113 @@ export function initTraining(host, { getEngine, reviewNote }) {
     renderSide();
   }
 
+  const labelOf = (x) => {
+    if (x.type === 'note') return x.noteName;
+    const id = x.type === 'bank' ? x.motif : ((x.motifs.find((m) => MOTIFS[m.id]) || {}).id || '').split('-')[0];
+    return BANK_LABEL[id] || 'Coup à trouver';
+  };
+
+  function renderBar() {
+    const n = run.list.length;
+    const cls = (i) => {
+      const e = run.log.find((l) => l.x.id === run.list[i].id);
+      return e ? (e.ok ? 'ok' : 'ko') : i === run.i && run.state !== 'summary' ? 'now' : '';
+    };
+    bar.innerHTML = `<button class="icon-btn" data-act="quit" aria-label="Quitter">${ICON.quit}</button>${
+      run.adhoc
+        ? '<b>Exercice tiré de ta partie</b>'
+        : `<span class="tr-steps" aria-hidden="true">${run.list.map((_, i) => `<i class="${cls(i)}"></i>`).join('')}</span><b>${run.state === 'summary' ? 'Bilan' : `${run.i + 1} sur ${n}`}</b>`
+    }`;
+  }
+
   function renderSide() {
     const { x } = run;
     const g = data.games.find((y) => y.id === x.gameId);
     const turn = SIDE_FR[x.fen.split(' ')[1]];
     const done = run.state === 'done';
-    let h = `<div class="tr-count muted">Exercice ${run.i + 1} sur ${run.list.length}</div><h2>${TASK[x.type]}</h2>`;
-    h += `<p class="muted">${x.type === 'punish' ? `Dans ta partie, tu as joué ${esc(moveNo(x.ply))}${esc(x.playedSan)}. Prends la place de ton adversaire. ` : x.type === 'note' ? `Note « ${esc(x.noteName)} ». ` : x.type === 'bank' ? 'Position inconnue, choisie pour toi. ' : ''}Aux ${turn} de jouer.</p>`;
-    h += `<p class="tr-msg ${run.tone}${done ? ' done' : ''}" role="status">${esc(run.msg)}</p>`;
-    if (run.unsaved) h += '<p class="tr-msg bad">Le navigateur refuse d\'enregistrer ta progression.</p>';
-    // Boutons avant l'explication : sur téléphone, « Suivant » reste à l'écran.
-    h += `<div class="actions">${done ? `<button class="primary" data-act="next">${run.i + 1 < run.list.length ? 'Suivant' : 'Voir le bilan'}</button>` : '<button data-act="solution">Voir la solution</button>'}<button data-act="quit">Quitter</button></div>`;
-    // Le motif et la suite donneraient la réponse : jamais avant la fin.
-    if (done) {
+    renderBar();
+    side.className = `tr-side ${done ? `done ${run.tone}` : ''}`;
+    let h = '';
+    if (!done) {
+      const hint =
+        x.type === 'punish' ? `Dans ta partie, tu as joué ${frHtml(moveNo(x.ply) + x.playedSan)}. Prends la place de ton adversaire. `
+        : x.type === 'note' ? `Note « ${esc(x.noteName)} ». `
+        : x.type === 'bank' ? 'Position inconnue, choisie pour toi. ' : '';
+      h += `<h1>${TASK[x.type]}</h1><p class="tr-hint">${hint}Les ${turn} jouent.</p>`;
+      h += `<p class="tr-msg ${run.tone}" role="status">${frHtml(run.msg)}</p>`;
+    } else {
+      // Le motif et la suite donneraient la réponse : jamais avant la fin.
       const motifs = x.motifs.filter((m) => MOTIFS[m.id]);
       const shown = motifs.filter((m) => m.id.endsWith(x.type === 'punish' ? '-allowed' : '-missed'));
       const pick = (shown.length ? shown : motifs)[0];
       const played = `${moveNo(x.ply)}${x.playedSan}`;
-      if (x.type === 'bank') h += `<div class="why"><b>${BANK_LABEL[x.motif]}</b><p>Problème <a href="https://lichess.org/training/${esc(x.id.slice(8))}" target="_blank" rel="noopener">${esc(x.id.slice(8))}</a> de Lichess, classé ${Number(x.rating)}.</p></div>`;
-      else if (pick) h += `<div class="why"><b>${esc(MOTIFS[pick.id].label)}</b><p>${shown.length || x.type === 'punish' || pick.id === 'mate-allowed' ? '' : `Après ${esc(played)} : `}${esc(pick.text)}</p></div>`;
-      else if (x.type !== 'note') h += `<div class="why"><p>${esc(played)} fait perdre ${x.loss} points de chances de gain.</p></div>`;
-      if (x.pv.length > 1) h += `<p class="cmt">Suite : ${esc(playLine(x.fen, x.pv, 6).text)}</p>`;
-      if (x.type !== 'punish' && x.type !== 'bank') h += `<p class="cmt muted">Dans la partie : ${esc(moveNo(x.ply))}${esc(x.playedSan)}.</p>`;
-      if (g) h += `<p class="muted small">${esc(g.white)} - ${esc(g.black)}${frDate(g.date) ? `, ${frDate(g.date)}` : ''}</p>`;
+      h += `<div class="tr-result"><h1 role="status">${frHtml(run.msg)}</h1>${x.type === 'bank' ? `<b>${BANK_LABEL[x.motif]}</b>` : pick ? `<b>${esc(MOTIFS[pick.id].label)}</b>` : ''}</div>`;
+      if (x.type === 'bank') h += `<p>Problème <a href="https://lichess.org/training/${esc(x.id.slice(8))}" target="_blank" rel="noopener">${esc(x.id.slice(8))}</a> de Lichess, classé ${Number(x.rating)}.</p>`;
+      else if (pick) h += `<p>${shown.length || x.type === 'punish' || pick.id === 'mate-allowed' ? '' : `Après ${frHtml(played)} : `}${frHtml(pick.text)}</p>`;
+      else if (x.type !== 'note') h += `<p>${frHtml(played)} fait perdre ${x.loss} points de chances de gain.</p>`;
+      if (x.pv.length > 1) h += `<p>La suite : ${frHtml(playLine(x.fen, x.pv, 6).text)}</p>`;
+      if (x.type !== 'punish' && x.type !== 'bank') h += `<p>Dans ta partie, tu avais joué ${frHtml(played)}${g ? `, contre ${esc(g.color === 'w' ? g.black : g.white)}${frDate(g.date) ? ` le ${frDate(g.date)}` : ''}` : ''}.</p>`;
+      if (run.failed && !run.adhoc) h += '<p>Cet exercice reviendra demain.</p>';
     }
-    side.innerHTML = h;
+    if (run.unsaved) h += '<p class="tr-msg bad">Le navigateur refuse d\'enregistrer ta progression.</p>';
+    const last = run.i + 1 >= run.list.length;
+    h += '<div class="actions">';
+    if (done) h += run.adhoc ? '<button class="primary" data-act="quit">Revenir à l\'analyse</button>' : `<button class="primary" data-act="next">${last ? 'Voir le bilan' : 'Suivant'}</button>`;
+    else h += `<button data-act="solution">Voir la solution</button>${run.adhoc ? '' : '<button data-act="skip">Passer</button>'}`;
+    side.innerHTML = h + '</div>';
   }
 
   function summary() {
-    const failed = run.answered - run.ok;
     board.setArrows([], []);
     run.state = 'summary';
-    side.innerHTML = `<h2>Séance terminée</h2><p class="tr-score">${run.ok} sur ${run.answered}</p>
-      <p class="muted">${failed ? `${fold(failed, 'exercice raté revient', 'exercices ratés reviennent')} demain. ` : ''}${run.ok ? 'Les réussis reviennent de plus en plus tard, jusqu\'à 60 jours.' : ''}</p>
-      <div class="actions"><button class="primary" data-act="quit">Terminer</button></div>`;
+    renderBar();
+    side.className = 'tr-side';
+    const when = (p) => {
+      if (!p.due) return 'Acquis';
+      const d = daysBetween(dayOf(), p.due);
+      return d <= 1 ? 'Demain' : `Dans ${d} jours`;
+    };
+    side.innerHTML =
+      `<h1>${run.answered ? `${fold(run.ok, 'réussi', 'réussis')} sur ${run.answered}` : 'Séance terminée'}</h1>` +
+      (run.log.length
+        ? `<p class="tr-hint">Chaque exercice revient au moment indiqué.</p><ul class="tr-list">${run.log.map((l) => `<li><div><b>${esc(labelOf(l.x))}</b><span class="muted">${l.ok ? 'Réussi' : 'Raté'}</span></div><span class="tr-tag${l.ok ? '' : ' hot'}">${when(l.progress)}</span></li>`).join('')}</ul>`
+        : '<p class="tr-hint">Tu as passé tous les exercices : ils te seront proposés de nouveau.</p>') +
+      '<div class="actions"><button class="primary" data-act="quit">Terminer</button></div>';
+    play.classList.add('summary');
   }
 
-  side.addEventListener('click', async (e) => {
+  play.addEventListener('click', async (e) => {
     const b = e.target.closest('button[data-act]');
     if (!b || !run) return;
     if (b.dataset.act === 'solution') solution();
-    else if (b.dataset.act === 'next') {
+    else if (b.dataset.act === 'next' || (b.dataset.act === 'skip' && run.state === 'ask')) {
+      closePromotion();
       if (++run.i < run.list.length) open();
       else summary();
     } else if (b.dataset.act === 'quit') {
+      const { back } = run;
       await load();
       showHome();
+      if (back) back();
     }
   });
 
+  onThemeChange(() => {
+    if (data && !run) renderHome();
+  });
+
   return {
+    running: () => !!run,
+    async games() {
+      if (!data) await load();
+      return latest(data.games);
+    },
+    // Un seul exercice, lancé depuis l'analyse ; `back` ramène à la partie.
+    async trainOn(x, back) {
+      if (!data) await load();
+      closePromotion();
+      begin({ list: [x], adhoc: true, back });
+    },
     async show() {
       if (run) return;
       await load();

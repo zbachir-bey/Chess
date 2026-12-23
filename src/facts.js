@@ -87,7 +87,7 @@ const ART = { p: 'un pion', n: 'un cavalier', b: 'un fou', r: 'une tour', q: 'la
 const CENTER = new Set(['d4', 'e4', 'd5', 'e5']);
 
 // Ce que fait un coup, en une courte phrase vérifiable (règles du jeu uniquement) ; null si rien de net.
-function describeMove(m) {
+export function describeMove(m) {
   const opp = m.color === 'w' ? 'b' : 'w';
   const c = new Chess(m.after);
   const out = [];

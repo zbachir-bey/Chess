@@ -2,6 +2,7 @@
 <html lang="fr">
   <head>
     <meta charset="utf-8" />
+    <meta name="color-scheme" content="light dark" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <link rel="icon" href="data:," />
     <title>Analyse d'échecs</title>
@@ -10,20 +11,17 @@
     <div id="app">
       <header class="topbar">
         <div class="brand">Échiquier</div>
-        <nav class="tabs" id="tabs">
-          <button data-tab="analyse" class="on">Analyse</button>
-          <button data-tab="notes">Notes</button>
-          <button data-tab="exercices">Exercices</button>
+        <nav class="tabs" id="tabs" aria-label="Rubriques">
+          <button data-tab="exercices"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="3.5"/></svg><span>Exercices</span></button>
+          <button data-tab="analyse"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19V5M4 19h16M8 15l4-5 3 3 5-7"/></svg><span>Analyse</span></button>
+          <button data-tab="notes"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4h12v16H6zM9.5 9h5M9.5 13h5"/></svg><span>Notes</span></button>
         </nav>
         <div class="topbar-actions">
-          <span id="engineStatus" class="engine-status loading" title="">Moteur : chargement...</span>
-          <label class="themepick" title="Couleurs de l'échiquier et des pièces"><span>Thème</span><select id="themeSelect"></select></label>
-          <div class="seg" id="viewSwitch">
-            <button data-view="2d" class="on">2D</button>
-            <button data-view="3d">3D</button>
-          </div>
-          <button id="flipBtn" title="Retourner l'échiquier (F)">Retourner</button>
-          <button id="importBtn" class="primary">Importer un PGN</button>
+          <button id="gamesBtn" aria-label="Mes parties"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg><span>Mes parties</span></button>
+          <div class="game-title" id="gameTitle"></div>
+          <button id="importBtn"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span>Importer une partie</span></button>
+          <button id="movesBtn" class="icon-btn" aria-label="Aller à la liste des coups"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7h14M5 12h14M5 17h14"/></svg></button>
+          <button id="settingsBtn" class="icon-btn" aria-label="Réglages" title="Réglages"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h9M17 8h3M4 16h3M11 16h9"/><circle cx="15" cy="8" r="2"/><circle cx="9" cy="16" r="2"/></svg></button>
         </div>
       </header>
       <div id="errorBanner" class="error-banner" hidden></div>
@@ -33,48 +31,55 @@
       </div>
       <div class="progress" id="progress"><div id="progressFill"></div></div>
 
-      <main class="layout" id="tab-analyse">
-        <section class="board-col">
-          <div class="players" id="playerTop"></div>
-          <div class="board-wrap">
-            <div class="evalbar" id="evalbar">
-              <div class="evalbar-fill" id="evalFill"></div>
-              <span id="evalText">0.0</span>
+      <main id="tab-analyse" class="hidden">
+        <section class="page hidden" id="gamesHome"></section>
+        <div class="layout hidden" id="gameView">
+          <section class="board-col">
+            <div class="players" id="playerTop"></div>
+            <div class="board-wrap">
+              <div class="evalbar" id="evalbar">
+                <div class="evalbar-fill"></div>
+                <span id="evalText">0.0</span>
+              </div>
+              <div class="board-stack">
+                <div id="board2d" class="board-host"></div>
+                <div id="board3d" class="board-host hidden"></div>
+              </div>
             </div>
-            <div class="board-stack">
-              <div id="board2d" class="board-host"></div>
-              <div id="board3d" class="board-host hidden"></div>
+            <div class="players" id="playerBottom"></div>
+            <div class="varbar hidden" id="varBar"></div>
+            <div class="toggles tools">
+              <button id="flipBtn" title="Retourner l'échiquier (F)">Retourner</button>
+              <button id="drawBtn" aria-pressed="false" title="Glisser d'une case à l'autre : flèche. Toucher une case : cercle.">Dessiner</button>
+              <span class="draw-tools hidden" id="drawTools">
+                <button data-color="orange" style="--c: #e0a030" title="Orange" aria-label="Orange"></button>
+                <button data-color="red" style="--c: #d9534f" title="Rouge" aria-label="Rouge"></button>
+                <button data-color="blue" style="--c: #4a90d9" title="Bleu" aria-label="Bleu"></button>
+                <button id="drawClear">Effacer</button>
+              </span>
             </div>
-          </div>
-          <div class="players" id="playerBottom"></div>
-          <div class="navbar" id="navbar">
-            <button data-nav="start" title="Début (Origine)" aria-label="Début"><svg viewBox="0 0 24 24"><path d="M6 5v14M19 5l-9 7 9 7z"/></svg></button>
-            <button data-nav="prev" title="Coup précédent (←)" aria-label="Précédent"><svg viewBox="0 0 24 24"><path d="M16 5l-9 7 9 7z"/></svg></button>
-            <button data-nav="next" title="Coup suivant (→)" aria-label="Suivant"><svg viewBox="0 0 24 24"><path d="M8 5l9 7-9 7z"/></svg></button>
-            <button data-nav="end" title="Fin (Fin)" aria-label="Fin"><svg viewBox="0 0 24 24"><path d="M18 5v14M5 5l9 7-9 7z"/></svg></button>
-          </div>
-          <div class="toggles">
-            <label class="check"><input type="checkbox" id="showBest" checked /> Flèche du meilleur coup</label>
-            <label class="check"><input type="checkbox" id="showCallout" checked /> Légendes</label>
-            <label class="check"><input type="checkbox" id="playEngine" /> Stockfish répond à mes coups</label>
-            <button id="drawBtn" aria-pressed="false" title="Glisser d'une case à l'autre : flèche. Toucher une case : cercle.">Dessiner</button>
-            <span class="draw-tools hidden" id="drawTools">
-              <button data-color="orange" style="--c: #e0a030" title="Orange" aria-label="Orange"></button>
-              <button data-color="red" style="--c: #d9534f" title="Rouge" aria-label="Rouge"></button>
-              <button data-color="blue" style="--c: #4a90d9" title="Bleu" aria-label="Bleu"></button>
-              <button id="drawClear">Effacer</button>
-            </span>
-          </div>
-          <div class="varbar hidden" id="varBar"></div>
-        </section>
-        <aside class="side">
-          <div class="card" id="moveInfo"></div>
-          <div class="card" id="openings"></div>
-          <div class="card graph-card"><div class="graph" id="graph"></div></div>
-          <div class="card" id="summary"></div>
-          <div class="card moves" id="moves"></div>
-          <p class="hintline">Glisse une pièce, ou clique dessus puis sur une case, pour jouer un coup. Bouton Dessiner : glisser trace une flèche, toucher une case l'entoure. À la souris, le clic droit dessine aussi (Maj : rouge, Ctrl : bleu). Échap : tout effacer.</p>
-        </aside>
+          </section>
+          <aside class="side">
+            <div class="card" id="moveInfo"></div>
+            <div class="graph" id="graph"></div>
+            <div class="details">
+              <div class="card moves-card"><h3>Coups</h3><div class="moves" id="moves"></div></div>
+              <div class="card panel">
+                <div class="seg" id="panelSwitch"><button data-panel="summary" aria-pressed="true">Bilan</button><button data-panel="openings" aria-pressed="false">Ouverture</button></div>
+                <div class="panel-body" id="panelSummary"><div id="summary"></div></div>
+                <div class="panel-body hidden" id="panelOpenings"><div id="openings"></div></div>
+              </div>
+            </div>
+            <div class="navbar" id="navbar">
+              <button data-nav="start" title="Début (Origine)" aria-label="Début"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 5v14M18 5l-7 7 7 7"/></svg></button>
+              <button data-nav="prev" title="Coup précédent (←)" aria-label="Coup précédent"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>
+              <button data-nav="next" title="Coup suivant (→)" aria-label="Coup suivant"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button>
+              <button data-nav="end" title="Fin (Fin)" aria-label="Fin"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 5v14M6 5l7 7-7 7"/></svg></button>
+              <button id="fixBtn">Voir mieux</button>
+              <button id="errorBtn" class="primary">Erreur suivante</button>
+            </div>
+          </aside>
+        </div>
       </main>
 
       <main class="notes hidden" id="tab-notes">
@@ -134,7 +139,7 @@
         </section>
       </main>
 
-      <main class="training hidden" id="tab-exercices"></main>
+      <main class="training" id="tab-exercices"></main>
 
       <dialog id="noteDialog">
         <h2>Nouvelle note</h2>
@@ -152,6 +157,17 @@
           <button id="noteCancel">Annuler</button>
           <button id="noteCreate" class="primary">Créer</button>
         </div>
+      </dialog>
+
+      <dialog id="settingsDialog" aria-labelledby="settingsTitle">
+        <h2 id="settingsTitle">Réglages</h2>
+        <div class="set"><label for="themeSelect">Échiquier</label><select id="themeSelect"></select></div>
+        <div class="set"><span>Vue de l'analyse</span><div class="seg" id="viewSwitch"><button data-view="2d" aria-pressed="true">2D</button><button data-view="3d" aria-pressed="false">3D</button></div></div>
+        <label class="set"><span>Flèche du meilleur coup</span><input type="checkbox" id="showBest" checked /></label>
+        <label class="set"><span>Bulle d'explication sur l'échiquier</span><input type="checkbox" id="showCallout" /></label>
+        <label class="set"><span>Stockfish répond à mes coups en variante</span><input type="checkbox" id="playEngine" /></label>
+        <p class="muted small">Pour jouer un coup : glisse une pièce, ou touche-la puis touche sa case. À la souris, clic droit et glisser trace une flèche (Maj : rouge, Ctrl : bleu), Échap efface tout. Le mode clair ou sombre suit celui de ton appareil.</p>
+        <div class="row end"><span id="engineStatus" class="engine-status loading">Moteur : chargement...</span><button id="settingsClose" class="primary">Fermer</button></div>
       </dialog>
 
       <dialog id="importDialog">

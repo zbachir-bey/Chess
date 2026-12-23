@@ -1,37 +1,70 @@
-.training { flex: 1; width: 100%; max-width: 1080px; margin: 0 auto; padding: 18px 24px 40px; }
-.tr-home { display: flex; flex-direction: column; gap: 16px; max-width: 760px; margin: 0 auto; }
-.tr-head h1 { margin: 0 0 4px; font-weight: 300; font-size: 30px; letter-spacing: 0.02em; }
-.tr-head p { margin: 0; }
-.tr-form { display: flex; gap: 10px; flex-wrap: wrap; }
-.tr-form input { flex: 1 1 160px; }
-.tr-status { margin: 10px 0 0; color: var(--muted); font-size: 13px; }
+/* ---------- Accueil ---------- */
+.training { flex: 1; width: 100%; }
+.tr-home { display: flex; flex-direction: column; gap: 16px; max-width: 980px; margin: 0 auto; padding: 28px 24px 40px; }
+.training h2 { margin: 0 0 6px; font-size: 19px; }
+.training p { margin: 0; }
+.tr-welcome { max-width: 520px; margin: 4vh auto 0; display: flex; flex-direction: column; gap: 16px; }
+.tr-welcome h1 { font-size: clamp(28px, 7vw, 38px); }
+.tr-welcome .links { display: flex; flex-wrap: wrap; gap: 0 20px; }
+.tr-form { display: flex; flex-direction: column; gap: 12px; max-width: 520px; width: 100%; }
+.tr-form .field { display: flex; flex-direction: column; gap: 4px; font-weight: 550; }
+.tr-status { color: var(--muted); }
 .tr-status:empty { display: none; }
-.tr-today { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
-.tr-today p { margin: 0; }
-.training h2 { margin: 0 0 4px; font-size: 21px; font-weight: 500; }
-.tr-today button { padding: 12px 24px; font-size: 15px; }
+.tr-today { display: flex; align-items: center; gap: 24px; padding: 20px; }
+.tr-today .mini { width: 220px; flex: none; }
+.tr-today-text { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; }
+.tr-today-text h1 { font-size: 30px; }
+.tr-lists { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); gap: 16px; align-items: start; }
 .tr-list { list-style: none; margin: 0; padding: 0; }
-.tr-list li { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 12px; padding: 10px 0; border-top: 1px solid var(--line); }
+.tr-list li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 0; border-top: 1px solid var(--line); }
 .tr-list li:first-child { border-top: 0; }
-.tr-list b { font-weight: 500; }
-.tr-list span.muted { flex: 1 1 200px; font-size: 13px; }
-.tr-tag { font-size: 12px; padding: 3px 10px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); }
-.tr-tag.hot { color: var(--accent); border-color: #5a4a2c; }
+.tr-list li > div { min-width: 0; }
+.tr-list b { font-weight: 600; display: block; }
+.tr-list .muted { font-size: 14px; }
+.tr-list button { flex: none; }
+.tr-tag { font-size: 14px; color: var(--muted); white-space: nowrap; }
+.tr-tag.hot { color: var(--bad); font-weight: 600; }
+.tr-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.tr-foot > p { flex: 1 1 100%; }
 
-.tr-play { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 24px; align-items: start; }
-.tr-board { position: relative; width: min(100%, calc(100dvh - 130px)); aspect-ratio: 1; justify-self: end; }
+/* ---------- Séance ---------- */
+.tr-play { --board: max(300px, min(calc(100dvh - 160px), calc(100vw - 440px))); display: grid; grid-template-columns: var(--board) minmax(320px, 400px); grid-template-rows: auto 1fr; gap: 12px 28px; justify-content: center; padding: 16px 24px; }
+.tr-bar { grid-column: 1 / -1; display: flex; align-items: center; gap: 14px; min-height: 44px; }
+.tr-bar b { white-space: nowrap; font-weight: 600; }
+.tr-steps { flex: 1; display: flex; gap: 6px; }
+.tr-steps i { flex: 1; height: 8px; border-radius: 4px; background: var(--hover); }
+.tr-steps .now { background: var(--accent); }
+.tr-steps .ok { background: var(--good); }
+.tr-steps .ko { background: var(--bad); }
+.tr-board { position: relative; width: var(--board); aspect-ratio: 1; }
 .tr-boardhost { position: absolute; inset: 0; }
-.tr-side p { margin: 4px 0 0; }
-.tr-count { font-size: 13px; margin-bottom: 6px; }
-.tr-msg { min-height: 3em; padding-top: 6px; }
-.tr-msg.done { min-height: 0; }
-.tr-msg.good { color: #9cc58a; }
-.tr-msg.bad { color: #e9a29c; }
-.tr-score { font-size: 34px; font-weight: 300; }
+.tr-side { background: var(--panel); border-radius: var(--radius); padding: 20px; align-self: start; display: flex; flex-direction: column; gap: 8px; }
+.tr-side h1 { font-size: 24px; }
+.tr-hint { color: var(--muted); }
+.tr-msg { min-height: 1.5em; font-weight: 550; }
+.tr-msg.good { color: var(--good); }
+.tr-msg.bad { color: var(--bad); }
+.tr-result { border-radius: 10px; padding: 12px 14px; }
+.tr-side.good .tr-result { background: var(--good-bg); color: var(--good); }
+.tr-side.bad .tr-result { background: var(--bad-bg); color: var(--bad); }
+.tr-side a { color: var(--accent); }
+.tr-side .actions .primary { flex: 1; min-height: 48px; }
+.tr-play.summary { grid-template-columns: minmax(0, 560px); }
+.tr-play.summary .tr-board { display: none; }
+
 @media (max-width: 800px) {
-  .training { padding: 12px; }
-  .tr-play { grid-template-columns: 1fr; gap: 10px; }
-  .tr-board { justify-self: center; width: min(100%, calc(100dvh - 330px)); min-width: 260px; }
-  .tr-side { padding: 12px 14px; }
+  .tr-home { padding: 12px 12px 28px; }
+  .tr-today { gap: 14px; padding: 14px; }
+  .tr-today .mini { width: 118px; }
+  .tr-today-text h1 { font-size: 22px; }
+  .tr-play { --board: max(240px, min(100vw, calc(100dvh - 274px))); display: flex; flex-direction: column; gap: 0; padding: 0 0 calc(76px + env(safe-area-inset-bottom)); }
+  .tr-bar { padding: 2px 14px 2px 4px; }
+  .tr-board { align-self: center; }
+  .tr-side { width: 100%; background: transparent; border-radius: 0; padding: 10px 14px; gap: 4px; }
+  .tr-side h1 { font-size: 20px; }
+  .tr-side .tr-hint:has(+ .tr-msg:not(:empty)) { display: none; }
+  .tr-result { padding: 8px 12px; }
+  .tr-side .actions { position: fixed; left: 0; right: 0; bottom: 0; z-index: 10; margin: 0; flex-wrap: nowrap; padding: 8px 10px calc(8px + env(safe-area-inset-bottom)); background: var(--panel); border-top: 1px solid var(--line); }
+  .tr-side .actions button { flex: 1; min-height: 48px; }
 }
-.training .why a { color: inherit; }
+@media (max-width: 800px) and (min-width: 701px) { .tr-side .actions { position: static; border: 0; background: none; padding: 8px 0; } }
