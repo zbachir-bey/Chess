@@ -21,6 +21,11 @@ test('un vrai sacrifice reste brillant (Morphy, 16.Qb8+)', async () => {
   assert.equal(g.results[30].cls, 'brilliant');
 });
 
+test('un sacrifice qui force le mat est brillant même en position gagnante', async () => {
+  const g = await analyse(fromFen('r3r1k1/ppp2ppp/5b1B/8/8/6Q1/PPb1qPPP/R5KR b - - 1 17', '17... Qe1+ 18. Rxe1 Rxe1#', '0-1'));
+  assert.equal(g.results[0].cls, 'brilliant');
+});
+
 const QUEEN_UP = '6k1/5ppp/8/8/8/8/3Q1PPP/6K1 w - - 0 1';
 const SHUFFLE = '1. Qd3 Kf8 2. Qd2 Kg8 3. Qd3 Kf8 4. Qd2 Kg8';
 

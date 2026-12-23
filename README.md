@@ -57,7 +57,7 @@ Les dix notes de Game Review de Chess.com, avec ses seuils publiés (« Classifi
 | Note | Règle |
 | --- | --- |
 | Théorie | la position obtenue figure dans la base d'ouvertures |
-| Brillant | coup (presque) le meilleur qui sacrifie au moins une pièce, sans mauvaise position après le coup, et sans être déjà gagnant sans lui. Si la meilleure autre suite perd aussi du matériel, la perte était forcée : ce n'est pas un sacrifice |
+| Brillant | coup (presque) le meilleur qui sacrifie au moins une pièce, sans mauvaise position après le coup, et sans être déjà gagnant sans lui (sauf si le sacrifice force le mat et qu'aucune autre suite ne mate). Si la meilleure autre suite perd aussi du matériel, la perte était forcée : ce n'est pas un sacrifice |
 | Très bon coup | le seul bon coup : le deuxième meilleur choix perd nettement plus de chances de gain (jamais pour une simple reprise) |
 | Meilleur coup | identique au choix de Stockfish |
 | Excellent | perte de 2 % ou moins |

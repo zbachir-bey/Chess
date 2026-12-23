@@ -81,7 +81,8 @@ async function altOf(engine, line, i, depth, elo) {
   if (rec.stale || !rec.alt) return null;
   const white = fen.split(' ')[1] !== 'b';
   const side = (cp) => (white ? winPct(cp, elo) : 100 - winPct(cp, elo));
-  return { best: side(rec.cp), second: side(rec.alt.cp), top: rec.best, pvBest: rec.pv, pvSecond: rec.alt.pv };
+  const mates = (cp) => (white ? cp : -cp) >= 9000;
+  return { bestMates: mates(rec.cp), secondMates: mates(rec.alt.cp), best: side(rec.cp), second: side(rec.alt.cp), top: rec.best, pvBest: rec.pv, pvSecond: rec.alt.pv };
 }
 
 // La ligne analysée, précédée des coups de la partie quand c'est une variante : c'est elle qui
@@ -149,7 +150,7 @@ export async function runAnalysis(game, engine, depth, { onStep, shouldStop } = 
           // `other` : la meilleure suite sans le coup joué. Si elle perd aussi du matériel, la perte
           // était forcée et le coup joué n'est pas un sacrifice.
           const isTop = alt.top === played;
-          const other = { win: isTop ? alt.second : alt.best, losesMaterial: losesMaterial(game.fens[i - 1], isTop ? alt.pvSecond : alt.pvBest, move.color) };
+          const other = { win: isTop ? alt.second : alt.best, mates: isTop ? alt.secondMates : alt.bestMates, losesMaterial: losesMaterial(game.fens[i - 1], isTop ? alt.pvSecond : alt.pvBest, move.color) };
           r = classifyMove(move, game.evals[i - 1], { cp: ev.rawCp, pv: ev.pv }, { ...opts, other, gap: isTop ? alt.best - alt.second : null });
         }
       }

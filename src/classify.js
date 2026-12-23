@@ -144,8 +144,8 @@ export function losesMaterial(fen, ucis, color) {
 // move : coup chess.js (verbose), e0 : évaluation avant le coup (valeur après le meilleur coup),
 // e1 : évaluation après le coup joué.
 // opts : { elo, book: {name, eco}|null, prevLoss (perte de l'adversaire au coup précédent, en %),
-//          other: { win, losesMaterial } (meilleure suite sans le coup joué : % du joueur, et perte de
-//          matériel ou non), recapture (reprise sur la case où l'adversaire vient de prendre : jamais
+//          other: { win, mates, losesMaterial } (meilleure suite sans le coup joué : % du joueur, mat
+//          forcé ou non, perte de matériel ou non), recapture (reprise sur la case où l'adversaire vient de prendre : jamais
 //          « Très bon coup »), gap (écart en % avec le 2e meilleur coup, si le coup joué est le premier) }
 export function classifyMove(move, e0, e1, opts = {}) {
   const elo = opts.elo;
@@ -173,7 +173,8 @@ export function classifyMove(move, e0, e1, opts = {}) {
     cls = 'book';
   } else if (shortMateMissed && ma >= RULES.missNotLost) {
     cls = 'miss';
-  } else if (isSacrifice && other && other.win < RULES.brilliantMaxAlt && !other.losesMaterial) {
+  } else if (isSacrifice && other && !other.losesMaterial && (other.win < RULES.brilliantMaxAlt || (mateLeft(e1.cp) < Infinity && !other.mates))) {
+    // Un sacrifice qui force le mat reste brillant même en position gagnante, si rien d'autre ne mate.
     // Sans autre suite connue (`other`), le sacrifice peut être une perte forcée : pas de Brillant.
     cls = 'brilliant';
   } else if ((isBest || loss <= 0.5) && !move.san.endsWith('#') && gap != null && gap >= greatGap(elo) && !opts.recapture) {
