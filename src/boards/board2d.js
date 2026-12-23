@@ -106,6 +106,7 @@ export class Board2D {
   }
 
   setPosition(fen, move, animate) {
+    this.dragEnd();
     this.animate = animate;
     if (!animate) this.pieceLayer.classList.add('noanim');
     reconcile(this.map, parseFen(fen), move, this.hooks);
@@ -306,6 +307,64 @@ export class Board2D {
     dot.setAttribute('stroke-width', 3);
     g.append(ln, dot);
     this.svg.append(g);
+  }
+
+  /* Glisser-déposer (voir board-input.js) */
+  dragStart(sq, ev, touch) {
+    const entry = this.map.get(sq);
+    if (!entry) return false;
+    this.drag = { entry, touch };
+    entry.obj.classList.add('drag');
+    this.host.classList.add('dragging');
+    return true;
+  }
+
+  isDragging() {
+    return !!this.drag;
+  }
+
+  dragSquare(ev) {
+    return this.squareFromEvent(ev);
+  }
+
+  dragMove(ev) {
+    if (!this.drag) return;
+    const r = this.host.getBoundingClientRect();
+    const { entry, touch } = this.drag;
+    // Au doigt, la pièce est agrandie et décalée vers le haut pour rester visible.
+    const x = ev.clientX - r.left - this.sq / 2;
+    const y = ev.clientY - r.top - this.sq * (touch ? 1.1 : 0.5);
+    entry.obj.style.transform = `translate(${x}px, ${y}px) scale(${touch ? 1.6 : 1.08})`;
+    this.setOver(this.squareFromEvent(ev));
+  }
+
+  // Pose la pièce sur la case d'arrivée, en attendant que le coup soit joué ou refusé.
+  dragHold(sq) {
+    if (!this.drag) return;
+    this.setOver(null);
+    this.setT(this.drag.entry.obj, sq);
+    void this.pieceLayer.offsetWidth; // sans cela, la pièce glisserait depuis le pointeur
+  }
+
+  // Fin du geste : la pièce rejoint la case où elle se trouve réellement.
+  dragEnd() {
+    if (!this.drag) return;
+    const { entry } = this.drag;
+    this.drag = null;
+    this.setOver(null);
+    this.host.classList.remove('dragging');
+    entry.obj.classList.remove('drag');
+    for (const [sq, e] of this.map) if (e === entry) this.setT(entry.obj, sq);
+  }
+
+  setOver(sq) {
+    if (!this.overEl) {
+      this.overEl = document.createElement('div');
+      this.overEl.className = 'over';
+      this.hlLayer.append(this.overEl);
+    }
+    this.overEl.hidden = !sq;
+    if (sq) this.setT(this.overEl, sq);
   }
 
   setActive() {}

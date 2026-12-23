@@ -2,6 +2,8 @@ import { Chess } from 'chess.js';
 import { Board2D } from './boards/board2d.js';
 import { parseFen } from './boards/reconcile.js';
 import { pieceUrl, onThemeChange } from './themes.js';
+import { attachBoardInput } from './board-input.js';
+import { askPromotion, closePromotion, isPromotion } from './promotion.js';
 import { ANNOTS, KEY, deleteNote, loadNotes, newRoot, restoreNotes, saveNote, uid } from './notes-store.js';
 
 const $ = (s) => document.querySelector(s);
@@ -166,6 +168,7 @@ export function initNotes() {
 
   function refresh(animate = true, move = null) {
     const c = cur();
+    closePromotion();
     board.setPosition(c.fen, move, animate);
     board.setHighlight(path.length > 1 ? { from: c.uci.slice(0, 2), to: c.uci.slice(2, 4) } : null);
     board.setHints(sel ? sel.sq : null, sel ? sel.targets : []);
@@ -175,46 +178,54 @@ export function initNotes() {
   }
 
   function attach() {
-    const host = $('#noteBoard');
-    let down = null;
-    host.addEventListener('contextmenu', (e) => e.preventDefault());
-    host.addEventListener('pointerdown', (e) => {
-      down = { x: e.clientX, y: e.clientY, btn: e.button };
+    attachBoardInput(board, $('#noteBoard'), {
+      canDrag: isMovable,
+      onDragStart: select,
+      onDrop: (from, to) => {
+        if (sel && sel.sq === from && sel.targets.some((t) => t.sq === to)) return play(from, to);
+      },
+      onClick: onSquare,
     });
-    host.addEventListener('pointerup', (e) => {
-      const d = down;
-      down = null;
-      if (!d || d.btn !== 0 || Math.hypot(e.clientX - d.x, e.clientY - d.y) > 7) return;
-      const sq = board.squareFromEvent(e);
-      if (sq) onSquare(sq);
-    });
+  }
+
+  function isMovable(sq) {
+    const chess = new Chess(cur().fen);
+    const p = chess.get(sq);
+    return !!p && p.color === chess.turn();
+  }
+
+  function select(sq) {
+    const moves = new Chess(cur().fen).moves({ square: sq, verbose: true });
+    sel = { sq, targets: moves.map((m) => ({ sq: m.to, capture: !!m.captured })) };
+    board.setHints(sel.sq, sel.targets);
   }
 
   function onSquare(sq) {
-    const c = cur();
-    const chess = new Chess(c.fen);
-    if (sel) {
-      const t = sel.targets.find((x) => x.sq === sq);
-      if (t) {
-        const from = sel.sq;
-        sel = null;
-        return play(from, sq);
-      }
+    if (sel && sel.targets.some((t) => t.sq === sq)) {
+      const from = sel.sq;
+      sel = null;
+      play(from, sq);
+    } else if (isMovable(sq)) select(sq);
+    else {
+      sel = null;
+      board.setHints(null, []);
     }
-    const p = chess.get(sq);
-    if (p && p.color === chess.turn()) {
-      const moves = chess.moves({ square: sq, verbose: true });
-      sel = { sq, targets: moves.map((m) => ({ sq: m.to, capture: !!m.captured })) };
-    } else sel = null;
-    board.setHints(sel ? sel.sq : null, sel ? sel.targets : []);
   }
 
-  function play(from, to) {
+  async function play(from, to) {
     const c = cur();
     const chess = new Chess(c.fen);
+    let promotion;
+    if (isPromotion(c.fen, from, to)) {
+      sel = null;
+      board.setHints(null, []);
+      promotion = await askPromotion(board, $('#noteBoard'), to, chess.turn());
+      if (!promotion || !note || cur() !== c) return;
+    }
+    sel = null;
     let m;
     try {
-      m = chess.move({ from, to, promotion: 'q' });
+      m = chess.move({ from, to, promotion });
     } catch {
       return;
     }
@@ -436,6 +447,7 @@ export function initNotes() {
   /* ---------- Actions sur la note ---------- */
   $('#neBack').onclick = showHome;
   $('#neFlip').onclick = () => {
+    closePromotion();
     board.setFlipped(!board.flipped);
   };
   $('#neRename').onclick = () => {

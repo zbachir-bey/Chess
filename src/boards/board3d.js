@@ -169,7 +169,8 @@ export class Board3D {
       },
       place: (e, sq) => {
         const to = sqPos(sq);
-        if (this.animate) this.tween(e.obj, { to, dur: 0.45, arc: e.code[1] === 'n' ? 0.6 : 0.28 });
+        // Déjà sur place (pièce posée à la main) : pas de saut inutile.
+        if (this.animate && e.obj.position.distanceTo(to) > 0.01) this.tween(e.obj, { to, dur: 0.45, arc: e.code[1] === 'n' ? 0.6 : 0.28 });
         else {
           this.cancelTween(e.obj);
           e.obj.position.copy(to);
@@ -322,6 +323,7 @@ export class Board3D {
   }
 
   setPosition(fen, move, animate) {
+    this.dragEnd();
     this.animate = animate;
     reconcile(this.map, parseFen(fen), move, this.hooks);
   }
@@ -405,6 +407,82 @@ export class Board3D {
     const rk = Math.round(4.5 - p.z);
     if (f < 0 || f > 7 || rk < 1 || rk > 8) return null;
     return 'abcdefgh'[f] + rk;
+  }
+
+  /* Glisser-déposer (voir board-input.js) */
+  lockCamera(on) {
+    this.controls.enabled = !on;
+  }
+
+  groundPoint(ev) {
+    const r = this.renderer.domElement.getBoundingClientRect();
+    const ndc = new THREE.Vector2(((ev.clientX - r.left) / r.width) * 2 - 1, -((ev.clientY - r.top) / r.height) * 2 + 1);
+    this.raycaster.setFromCamera(ndc, this.camera);
+    return this.raycaster.ray.intersectPlane(this.groundPlane, new THREE.Vector3());
+  }
+
+  dragStart(sq, ev) {
+    const entry = this.map.get(sq);
+    const p = entry && this.groundPoint(ev);
+    if (!p) return false;
+    this.cancelTween(entry.obj);
+    // Écart entre le point saisi (parfois le haut de la pièce) et le pied de la pièce.
+    this.drag = { entry, offset: sqPos(sq).sub(p) };
+    return true;
+  }
+
+  isDragging() {
+    return !!this.drag;
+  }
+
+  dragPoint(ev) {
+    const p = this.groundPoint(ev);
+    return p && p.add(this.drag.offset);
+  }
+
+  dragSquare(ev) {
+    const p = this.dragPoint(ev);
+    if (!p) return null;
+    const f = Math.round(p.x + 3.5);
+    const rk = Math.round(4.5 - p.z);
+    return f < 0 || f > 7 || rk < 1 || rk > 8 ? null : 'abcdefgh'[f] + rk;
+  }
+
+  dragMove(ev) {
+    const p = this.drag && this.dragPoint(ev);
+    if (!p) return;
+    const lim = (v) => Math.max(-5, Math.min(5, v));
+    this.drag.entry.obj.position.set(lim(p.x), 0.3, lim(p.z));
+    this.setOver(this.dragSquare(ev));
+  }
+
+  dragHold(sq) {
+    if (!this.drag) return;
+    this.setOver(null);
+    this.drag.entry.obj.position.copy(sqPos(sq));
+  }
+
+  dragEnd() {
+    if (!this.drag) return;
+    const { entry } = this.drag;
+    this.drag = null;
+    this.setOver(null);
+    for (const [sq, e] of this.map) {
+      if (e === entry && entry.obj.position.distanceTo(sqPos(sq)) > 0.01) this.tween(entry.obj, { to: sqPos(sq), dur: 0.25 });
+    }
+  }
+
+  setOver(sq) {
+    if (!this.over) {
+      this.over = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.35, depthWrite: false }));
+      this.over.rotation.x = -Math.PI / 2;
+      this.scene.add(this.over);
+    }
+    this.over.visible = !!sq;
+    if (sq) {
+      const p = sqPos(sq);
+      this.over.position.set(p.x, 0.016, p.z);
+    }
   }
 
   setHints(selected, targets = []) {

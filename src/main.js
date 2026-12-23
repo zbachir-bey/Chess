@@ -8,6 +8,9 @@ import { applyTheme, getThemeId, THEMES } from './themes.js';
 import { initNotes } from './notes.js';
 import { moveFacts, autoComment, playLine, numberedSan } from './facts.js';
 import { SITES } from './import-api.js';
+import { attachBoardInput, MARK_COLORS } from './board-input.js';
+import { askPromotion, closePromotion, isPromotion } from './promotion.js';
+import { loadSession, packSession, saveSession, unpackVariation } from './session.js';
 
 const EXAMPLE = `[Event "Opéra de Paris"]
 [Site "Paris FRA"]
@@ -37,6 +40,10 @@ const state = {
   sel: null, // { sq, targets } : pièce sélectionnée
   userArrows: [],
   userCircles: [],
+  preview: null, // flèche en cours de tracé
+  drawing: false, // mode dessin (indispensable au doigt)
+  drawColor: MARK_COLORS.orange,
+  pgn: null, // texte de la partie affichée, pour la retrouver au rechargement
   playEngine: false,
   autoTimer: null,
 };
@@ -77,6 +84,7 @@ function decorate(b) {
   const arrows = [];
   if (state.showBest && ev && ev.best) arrows.push({ from: ev.best.slice(0, 2), to: ev.best.slice(2, 4), color: '#7fb069' });
   arrows.push(...state.userArrows);
+  if (state.preview) arrows.push(state.preview);
   b.setArrows(arrows, state.userCircles);
   b.setHints(state.sel ? state.sel.sq : null, state.sel ? state.sel.targets : []);
   if (b.setCallout) b.setCallout(state.showCallout ? calloutFor(L, ply) : null);
@@ -110,6 +118,7 @@ function calloutFor(L, ply) {
 
 async function setView(view) {
   if (view === '3d') await ensure3d();
+  closePromotion();
   state.view = view;
   document.querySelectorAll('#viewSwitch button').forEach((b) => b.classList.toggle('on', b.dataset.view === view));
   $('#board2d').classList.toggle('hidden', view !== '2d');
@@ -120,28 +129,64 @@ async function setView(view) {
 
 /* ---------- Saisie sur l'échiquier : coups, flèches, cercles ---------- */
 function clearTransient() {
+  closePromotion();
   state.sel = null;
   state.userArrows = [];
   state.userCircles = [];
 }
 
 function attachInput(b, host) {
-  let down = null;
-  host.addEventListener('contextmenu', (e) => e.preventDefault());
-  host.addEventListener('pointerdown', (e) => {
-    down = { x: e.clientX, y: e.clientY, btn: e.button, sq: b.squareFromEvent(e), shift: e.shiftKey, ctrl: e.ctrlKey || e.metaKey };
+  attachBoardInput(b, host, {
+    canDrag: isMovable,
+    onDragStart: (sq) => {
+      stopAuto();
+      state.userArrows = [];
+      state.userCircles = [];
+      select(sq);
+    },
+    onDrop: (from, to) => {
+      if (state.sel && state.sel.sq === from && state.sel.targets.some((t) => t.sq === to)) return userMove(from, to);
+    },
+    onClick: onSquareClick,
+    onMark: toggleMark,
+    onMarkPreview: (m) => {
+      state.preview = m;
+      decorateAll();
+    },
+    drawColor: () => (state.drawing ? state.drawColor : null),
   });
-  host.addEventListener('pointerup', (e) => {
-    const d = down;
-    down = null;
-    if (!d) return;
-    const sq = b.squareFromEvent(e);
-    if (d.btn === 2) {
-      if (d.sq && sq) toggleMark(d.sq, sq, d.shift ? '#d9534f' : d.ctrl ? '#4a90d9' : '#e0a030');
-    } else if (d.btn === 0 && sq && Math.hypot(e.clientX - d.x, e.clientY - d.y) < 7) {
-      onSquareClick(sq);
-    }
-  });
+}
+
+function isMovable(sq) {
+  const L = state.line;
+  if (!L) return false;
+  const c = new Chess(L.fens[state.ply]);
+  const p = c.get(sq);
+  return !!p && p.color === c.turn();
+}
+
+function select(sq) {
+  const c = new Chess(state.line.fens[state.ply]);
+  state.sel = {
+    sq,
+    targets: c.moves({ square: sq, verbose: true }).map((m) => ({ sq: m.to, capture: !!m.captured || m.flags.includes('e') })),
+  };
+  decorateAll();
+}
+
+// Coup joué à la main : à la promotion, on demande d'abord la pièce.
+async function userMove(from, to) {
+  const L = state.line;
+  const ply = state.ply;
+  const fen = L.fens[ply];
+  let promotion;
+  if (isPromotion(fen, from, to)) {
+    state.sel = null;
+    decorateAll();
+    promotion = await askPromotion(boards[state.view], $('#board' + state.view), to, fen.split(' ')[1]);
+    if (!promotion || state.line !== L || state.ply !== ply) return;
+  }
+  tryMove(from, to, false, promotion);
 }
 
 function toggleMark(from, to, color) {
@@ -163,21 +208,17 @@ function onSquareClick(sq) {
   stopAuto();
   state.userArrows = [];
   state.userCircles = [];
-  const c = new Chess(L.fens[state.ply]);
   if (state.sel && state.sel.targets.some((t) => t.sq === sq)) {
     const from = state.sel.sq;
     state.sel = null;
-    tryMove(from, sq, false);
+    userMove(from, sq);
     return;
   }
-  const piece = c.get(sq);
-  if (piece && piece.color === c.turn() && !(state.sel && state.sel.sq === sq)) {
-    state.sel = {
-      sq,
-      targets: c.moves({ square: sq, verbose: true }).map((m) => ({ sq: m.to, capture: !!m.captured || m.flags.includes('e') })),
-    };
-  } else state.sel = null;
-  decorateAll();
+  if (isMovable(sq) && !(state.sel && state.sel.sq === sq)) select(sq);
+  else {
+    state.sel = null;
+    decorateAll();
+  }
 }
 
 /* ---------- Variantes : continuer la partie depuis n'importe quelle position ---------- */
@@ -194,12 +235,12 @@ function newVariation(fen, branchPly) {
   return V;
 }
 
-function tryMove(from, to, byEngine) {
+function tryMove(from, to, byEngine, promotion) {
   const L = state.line;
   const fen = L.fens[state.ply];
   let mv;
   try {
-    mv = new Chess(fen).move({ from, to, promotion: 'q' });
+    mv = new Chess(fen).move({ from, to, promotion });
   } catch {
     return false;
   }
@@ -254,7 +295,7 @@ function analyzeVariation(V) {
       // "Stockfish répond" : après ton coup, le moteur joue sa meilleure réponse.
       const ev = V.evals[V.moves.length];
       if (state.playEngine && V.lastBy === 'user' && state.ply === V.moves.length && ev && ev.best) {
-        tryMove(ev.best.slice(0, 2), ev.best.slice(2, 4), true);
+        tryMove(ev.best.slice(0, 2), ev.best.slice(2, 4), true, ev.best[4]);
       }
     })
     .catch((e) => {
@@ -368,6 +409,7 @@ function gotoMain(ply) {
 
 /* ---------- Interface ---------- */
 function updateUI() {
+  keepSession();
   const L = state.line;
   const ply = state.ply;
   const ev = L && L.evals[ply];
@@ -561,6 +603,7 @@ function beginGame(pgn, depth) {
   if (state.variation) state.variation.run++;
   if (engine) engine.cancel(); // la recherche en cours (parfois longue) n'a plus d'intérêt
   state.main = game;
+  state.pgn = pgn;
   state.line = game;
   state.variation = null;
   state.ply = 0;
@@ -600,6 +643,41 @@ function beginGame(pgn, depth) {
       enginePromise = null;
     });
   return null;
+}
+
+/* ---------- Partie retrouvée au rechargement ---------- */
+let sessionTimer = null;
+function flushSession() {
+  clearTimeout(sessionTimer);
+  sessionTimer = null;
+  if (state.pgn) saveSession(packSession(state));
+}
+function keepSession() {
+  if (state.pgn && !sessionTimer) sessionTimer = setTimeout(flushSession, 300);
+}
+window.addEventListener('pagehide', flushSession);
+
+// Les évaluations sont déjà en cache (evalcache.js) : l'analyse se réaffiche presque tout de suite.
+function restoreSession() {
+  const s = loadSession();
+  if (!s) return false;
+  const depthSel = $('#depthSelect');
+  if ([...depthSel.options].some((o) => o.value === String(s.depth))) depthSel.value = String(s.depth);
+  if (s.flipped) flip();
+  if (beginGame(s.pgn, Number(depthSel.value))) return false;
+  $('#pgnText').value = s.pgn;
+  const V = s.variation && unpackVariation(s.variation, state.main.headers);
+  if (V) {
+    state.variation = V;
+    state.line = V;
+    analyzeVariation(V);
+  }
+  const ply = V || !s.variation ? s.ply : s.variation.branchPly;
+  state.ply = Math.max(0, Math.min(state.line.moves.length, Number(ply) || 0));
+  syncAll(false);
+  renderVarBar();
+  updateUI();
+  return true;
 }
 
 /* ---------- Moteur : démarrage, état, erreurs ---------- */
@@ -761,6 +839,7 @@ $('#viewSwitch').onclick = (e) => {
 };
 $('#flipBtn').onclick = flip;
 function flip() {
+  closePromotion();
   state.flipped = !state.flipped;
   for (const b of allBoards()) b.setFlipped(state.flipped);
   updateUI();
@@ -775,6 +854,31 @@ $('#showCallout').onchange = (e) => {
 };
 $('#playEngine').onchange = (e) => {
   state.playEngine = e.target.checked;
+};
+function setDrawing(on) {
+  state.drawing = on;
+  $('#drawBtn').classList.toggle('on', on);
+  $('#drawBtn').setAttribute('aria-pressed', String(on));
+  $('#drawTools').classList.toggle('hidden', !on);
+  document.querySelectorAll('#drawTools [data-color]').forEach((b) => b.setAttribute('aria-pressed', String(MARK_COLORS[b.dataset.color] === state.drawColor)));
+  $('.board-stack').classList.toggle('drawing', on);
+}
+$('#drawBtn').onclick = () => {
+  setDrawing(!state.drawing);
+  closePromotion();
+  state.sel = null;
+  decorateAll();
+};
+$('#drawTools').onclick = (e) => {
+  const b = e.target.closest('button');
+  if (!b) return;
+  if (b.dataset.color) {
+    state.drawColor = MARK_COLORS[b.dataset.color];
+    setDrawing(true);
+  } else {
+    clearTransient();
+    decorateAll();
+  }
 };
 document.querySelector('.navbar').onclick = (e) => {
   const b = e.target.closest('button[data-nav]');
@@ -808,6 +912,7 @@ document.addEventListener('keydown', (e) => {
   else if (e.key === 'Home') goTo(0);
   else if (e.key === 'End' && state.line) goTo(state.line.moves.length);
   else if (e.key === 'Escape') {
+    allBoards().forEach((b) => b.dragEnd());
     clearTransient();
     decorateAll();
   } else if (e.key.toLowerCase() === 'f') flip();
@@ -838,8 +943,9 @@ syncBoard(boards['2d'], false, null);
 updateUI();
 renderSummary();
 $('#pgnText').value = EXAMPLE;
+const restored = restoreSession();
 refreshGameList();
-openDlg(dlg);
+if (!restored) openDlg(dlg);
 // Préchauffe le moteur pendant que tu choisis ta partie.
 getEngine().catch((e) => showError('Stockfish ne démarre pas : ' + (e.message || e)));
 $('#bootwarn').remove();

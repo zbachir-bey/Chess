@@ -41,14 +41,20 @@ Exporter une partie depuis Chess.com : ouvrir la partie, icône de partage, ongl
 
 ## Variantes
 
-- Clique une pièce puis une case (2D ou 3D) : tu joues un coup depuis la position affichée. La promotion se fait toujours en dame.
+- Glisse une pièce, ou clique dessus puis sur une case (2D ou 3D) : tu joues un coup depuis la position affichée. À la promotion, tu choisis la pièce.
 - "Voir ce qu'il fallait jouer" et "Jouer la meilleure suite" rejouent la ligne de Stockfish pas à pas.
 - "Stockfish répond à mes coups" : le moteur réplique à chacun de tes coups en variante.
 - "Retour à la partie" quitte la variante. Les variantes sont analysées à la profondeur 16 au maximum.
 
 ## Flèches et cercles
 
-Clic droit + glisser : flèche (Maj : rouge, Ctrl : bleue). Clic droit sur une case : cercle. Redessiner la même marque l'efface, Échap efface tout.
+Bouton « Dessiner » (souris ou doigt) : glisser trace une flèche, toucher une case l'entoure, avec trois couleurs au choix.
+
+À la souris, sans passer par le bouton : clic droit + glisser : flèche (Maj : rouge, Ctrl : bleue). Clic droit sur une case : cercle. Redessiner la même marque l'efface, Échap efface tout.
+
+## Rechargement de la page
+
+La dernière partie ouverte, le coup affiché, la variante en cours et l'orientation sont gardés dans le navigateur (`src/session.js`) et reviennent au rechargement. L'analyse se réaffiche depuis le cache.
 
 ## Notation des coups
 

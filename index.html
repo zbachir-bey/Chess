@@ -56,6 +56,13 @@
             <label class="check"><input type="checkbox" id="showBest" checked /> Flèche du meilleur coup</label>
             <label class="check"><input type="checkbox" id="showCallout" checked /> Légendes</label>
             <label class="check"><input type="checkbox" id="playEngine" /> Stockfish répond à mes coups</label>
+            <button id="drawBtn" aria-pressed="false" title="Glisser d'une case à l'autre : flèche. Toucher une case : cercle.">Dessiner</button>
+            <span class="draw-tools hidden" id="drawTools">
+              <button data-color="orange" style="--c: #e0a030" title="Orange" aria-label="Orange"></button>
+              <button data-color="red" style="--c: #d9534f" title="Rouge" aria-label="Rouge"></button>
+              <button data-color="blue" style="--c: #4a90d9" title="Bleu" aria-label="Bleu"></button>
+              <button id="drawClear">Effacer</button>
+            </span>
           </div>
           <div class="varbar hidden" id="varBar"></div>
         </section>
@@ -64,7 +71,7 @@
           <div class="card graph-card"><div class="graph" id="graph"></div></div>
           <div class="card" id="summary"></div>
           <div class="card moves" id="moves"></div>
-          <p class="hintline">Clic sur une pièce puis une case : jouer un coup. Clic droit + glisser : flèche (Maj : rouge, Ctrl : bleue). Clic droit sur une case : cercle. Échap : tout effacer.</p>
+          <p class="hintline">Glisse une pièce, ou clique dessus puis sur une case, pour jouer un coup. Bouton Dessiner : glisser trace une flèche, toucher une case l'entoure. À la souris, le clic droit dessine aussi (Maj : rouge, Ctrl : bleu). Échap : tout effacer.</p>
         </aside>
       </main>
 
