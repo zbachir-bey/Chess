@@ -10,6 +10,7 @@ import { winPct } from '../classify.js';
 import { playLine, SIDE_FR, uciMove } from '../facts.js';
 import { SITES } from '../import-api.js';
 import { loadNotes, uid } from '../notes-store.js';
+import { loadBank, pickBank } from './bank.js';
 import { MOTIFS } from './motifs.js';
 import { SCAN, gameId, scanGame, sideOf } from './scan.js';
 import { buildSession, dayOf, latest, profile, schedule, targetLevel, SESSION_SIZE, WINDOW } from './review.js';
@@ -34,7 +35,8 @@ const pref = {
 const PLAYER = 'chess.trainingPlayer';
 const MIN_PLIES = 10;
 const NOTE_MAX_LOSS = 10; // un coup de note qui perd plus que cela n'est pas fait réviser
-const TASK = { find: 'Trouve le meilleur coup', punish: "Punis l'erreur", note: 'Retrouve le coup de ta note' };
+const TASK = { find: 'Trouve le meilleur coup', punish: "Punis l'erreur", note: 'Retrouve le coup de ta note', bank: 'Trouve le meilleur coup' };
+const BANK_LABEL = { mate: 'Mat', fork: 'Fourchette', capture: 'Pièce en prise', tactic: 'Gain tactique' };
 const fold = (n, one, many) => `${n} ${n > 1 ? many : one}`;
 const moveNo = (ply) => `${Math.floor(ply / 2) + 1}${ply % 2 ? '...' : '.'}`;
 const frDate = (d) => (/^\d{4}-\d\d-\d\d$/.test(d) ? d.split('-').reverse().join('/') : '');
@@ -52,6 +54,7 @@ export function initTraining(host, { getEngine, reviewNote }) {
   const boardHost = host.querySelector('.tr-boardhost');
 
   let store = null;
+  let bank = null; // problèmes Lichess, une fois chargés
   let data = null; // { games, exercises, answers, tips } du joueur suivi
   let scan = null; // { stop, text } pendant l'import
   let notice = '';
@@ -67,6 +70,7 @@ export function initTraining(host, { getEngine, reviewNote }) {
   /* ---------- Données ---------- */
   async function load() {
     if (!store) store = await openStore();
+    bank = await loadBank();
     const p = player();
     const [allGames, stored, answers] = await Promise.all([store.all('games'), store.all('exercises'), store.all('answers')]);
     const games = allGames.filter((g) => p && g.player === p.key);
@@ -78,7 +82,7 @@ export function initTraining(host, { getEngine, reviewNote }) {
     // Les exercices de note suivent la note telle qu'elle est aujourd'hui.
     const deps = departures(games, notes);
     const fromNotes = await withProgress(store, noteExercises(advice(deps)));
-    const exercises = [...stored.filter((x) => x.type !== 'note' && mine.has(x.gameId)), ...fromNotes];
+    const exercises = [...stored.filter((x) => x.type === 'bank' || (x.type !== 'note' && mine.has(x.gameId))), ...fromNotes];
     const ids = new Set(exercises.map((x) => x.id));
     const recent = new Set(latest(games).map((g) => g.id));
     data = {
@@ -97,7 +101,7 @@ export function initTraining(host, { getEngine, reviewNote }) {
     const next = session();
     const prof = profile(data.games, today).slice(0, 6);
     const n = Math.min(data.games.length, WINDOW);
-    let h = `<div class="tr-head"><h1>Exercices</h1><p class="muted">Tes erreurs, tirées de tes propres parties, à rejouer jusqu'à ce qu'elles soient acquises.</p></div>`;
+    let h = `<div class="tr-head"><h1>Exercices</h1><p class="muted">Tes erreurs, tirées de tes propres parties, et des problèmes sur les mêmes motifs.</p></div>`;
 
     h += '<div class="card tr-import"><form class="tr-form">';
     const site = (p && p.site) || pref.get('chess.apiSite') || 'chesscom';
@@ -145,12 +149,23 @@ export function initTraining(host, { getEngine, reviewNote }) {
     const today = dayOf();
     const done = data.answers.filter((a) => a.day === today).length;
     const bad = new Set(badNotes.map((b) => b.id));
+    // Classements différents : la réussite aux problèmes Lichess se mesure à part.
+    const own = data.answers.filter((a) => a.type !== 'bank');
+    const elo = (latest(data.games)[0] || {}).elo || 1000;
+    const pick = (n) =>
+      pickBank(bank, {
+        types: profile(data.games, today).map((m) => m.id.split('-')[0]),
+        level: targetLevel(data.answers.filter((a) => a.type === 'bank'), elo < 800 ? 1 : elo < 1300 ? 2 : 3),
+        n,
+        seen: new Set(data.exercises.map((x) => x.id)),
+      });
     return buildSession({
       exercises: data.exercises.filter((x) => !bad.has(x.id)),
       games: data.games,
       today,
-      level: targetLevel(data.answers),
+      level: targetLevel(own),
       size: done < SESSION_SIZE ? SESSION_SIZE - done : SESSION_SIZE,
+      pick,
     });
   }
 
@@ -296,9 +311,10 @@ export function initTraining(host, { getEngine, reviewNote }) {
     closePromotion();
     const x = run.list[run.i];
     // state : 'ask' (à toi), 'busy' (vérification), 'done' (réponse donnée)
-    Object.assign(run, { x, state: 'ask', failed: false, sel: null, msg: '', tone: '' });
+    // fen, answers et step avancent quand un problème demande plusieurs coups.
+    Object.assign(run, { x, fen: x.fen, answers: x.answers, step: 0, state: 'ask', failed: false, sel: null, msg: '', tone: '' });
     const g = data.games.find((y) => y.id === x.gameId);
-    const last = x.type === 'punish' ? x.played : g && g.ucis[x.ply - 1];
+    const last = x.last || (x.type === 'punish' ? x.played : g && g.ucis[x.ply - 1]);
     board.setFlipped(x.fen.split(' ')[1] === 'b');
     board.setPosition(x.fen, null, false);
     board.setArrows([], []);
@@ -310,13 +326,13 @@ export function initTraining(host, { getEngine, reviewNote }) {
 
   function isMovable(sq) {
     if (!run || run.state !== 'ask') return false;
-    const c = new Chess(run.x.fen);
+    const c = new Chess(run.fen);
     const p = c.get(sq);
     return !!p && p.color === c.turn();
   }
 
   function select(sq) {
-    const targets = sq ? new Chess(run.x.fen).moves({ square: sq, verbose: true }).map((m) => ({ sq: m.to, capture: !!m.captured })) : [];
+    const targets = sq ? new Chess(run.fen).moves({ square: sq, verbose: true }).map((m) => ({ sq: m.to, capture: !!m.captured })) : [];
     run.sel = sq ? { sq, targets } : null;
     board.setHints(sq, targets);
   }
@@ -329,15 +345,15 @@ export function initTraining(host, { getEngine, reviewNote }) {
 
   // La promesse se termine quand le coup est posé sur l'échiquier, pas quand il est jugé.
   async function tryMove(from, to) {
-    const { x } = run;
+    const { x, fen } = run;
     const me = run;
     select(null);
     let promotion;
-    if (isPromotion(x.fen, from, to)) {
-      promotion = await askPromotion(board, boardHost, to, x.fen.split(' ')[1]);
+    if (isPromotion(fen, from, to)) {
+      promotion = await askPromotion(board, boardHost, to, fen.split(' ')[1]);
       if (!promotion || run !== me || run.x !== x || run.state !== 'ask') return;
     }
-    answer(new Chess(x.fen).move({ from, to, promotion }));
+    answer(new Chess(fen).move({ from, to, promotion }));
   }
 
   async function answer(m) {
@@ -347,10 +363,10 @@ export function initTraining(host, { getEngine, reviewNote }) {
     run.state = 'busy';
     board.setPosition(m.after, { from: m.from, to: m.to }, true);
     board.setHighlight({ from: m.from, to: m.to });
-    let good = x.answers.includes(uci) || m.san.endsWith('#');
+    let good = run.answers.includes(uci) || m.san.endsWith('#');
     let loss = null;
-    // Coup imprévu : Stockfish tranche. Pour une note, seul le coup de la note compte.
-    if (!good && x.type !== 'note' && uci !== x.played) {
+    // Coup imprévu : Stockfish tranche. Une note et un problème Lichess n'ont qu'une solution.
+    if (!good && x.type !== 'note' && x.type !== 'bank' && uci !== x.played) {
       say('Vérification du coup...', '');
       try {
         loss = (await costOf(x, uci)).loss;
@@ -358,6 +374,7 @@ export function initTraining(host, { getEngine, reviewNote }) {
       } catch {} // moteur indisponible : les réponses calculées à l'import font foi
       if (run !== me || run.x !== x) return; // séance quittée entre-temps
     }
+    if (good && x.line && x.line.length > run.step + 2 && !m.san.endsWith('#')) return follow(m);
     if (good) {
       await record(!run.failed);
       return finish(m, true);
@@ -374,9 +391,24 @@ export function initTraining(host, { getEngine, reviewNote }) {
     }
     setTimeout(() => {
       if (run !== me || run.x !== x) return;
-      board.setPosition(x.fen, { from: m.to, to: m.from }, true);
+      board.setPosition(run.fen, { from: m.to, to: m.from }, true);
       board.setHighlight(null);
       run.state = 'ask';
+    }, 700);
+  }
+
+  // Problème en plusieurs coups : l'adversaire répond, puis c'est de nouveau à toi.
+  function follow(m) {
+    const me = run;
+    const { x } = run;
+    say(`${m.san}, oui. La suite ?`, 'good');
+    setTimeout(() => {
+      if (run !== me || run.x !== x) return;
+      const r = new Chess(m.after).move(uciMove(x.line[run.step + 1]));
+      run.step += 2;
+      Object.assign(run, { fen: r.after, answers: [x.line[run.step]], state: 'ask' });
+      board.setPosition(r.after, { from: r.from, to: r.to }, true);
+      board.setHighlight({ from: r.from, to: r.to });
     }, 700);
   }
 
@@ -390,20 +422,20 @@ export function initTraining(host, { getEngine, reviewNote }) {
     if (ok) run.ok++;
     const day = dayOf();
     const progress = schedule(x.progress, ok, day);
-    const entry = { id: uid(), exerciseId: x.id, day, at: Date.now(), ok, level: x.level };
+    const entry = { id: uid(), exerciseId: x.id, day, at: Date.now(), ok, level: x.level, type: x.type };
     try {
       await saveAnswer(store, x, progress, entry);
     } catch {
       run.unsaved = true;
     }
     data.answers.push(entry);
-    data.exercises = data.exercises.map((y) => (y.id === x.id ? { ...y, progress } : y));
+    data.exercises = [...data.exercises.filter((y) => y.id !== x.id), { ...x, progress }];
   }
 
   function finish(m, solved) {
     const { x } = run;
     run.state = 'done';
-    run.msg = solved ? (run.failed ? `Oui, ${m.san}. Cet exercice reviendra demain.` : `Bien joué : ${m.san}.`) : `Il fallait jouer ${playLine(x.fen, [x.answers[0]]).sans[0]}.`;
+    run.msg = solved ? (run.failed ? `Oui, ${m.san}. Cet exercice reviendra demain.` : `Bien joué : ${m.san}.`) : `Il fallait jouer ${m.san}.`;
     run.tone = solved && !run.failed ? 'good' : 'bad';
     renderSide();
     const next = side.querySelector('[data-act="next"]');
@@ -417,8 +449,7 @@ export function initTraining(host, { getEngine, reviewNote }) {
     const me = run;
     await record(false);
     if (run !== me) return;
-    const u = run.x.answers[0];
-    const m = new Chess(run.x.fen).move(uciMove(u));
+    const m = new Chess(run.fen).move(uciMove(run.answers[0]));
     select(null);
     board.setPosition(m.after, { from: m.from, to: m.to }, true);
     board.setHighlight({ from: m.from, to: m.to });
@@ -437,7 +468,7 @@ export function initTraining(host, { getEngine, reviewNote }) {
     const turn = SIDE_FR[x.fen.split(' ')[1]];
     const done = run.state === 'done';
     let h = `<div class="tr-count muted">Exercice ${run.i + 1} sur ${run.list.length}</div><h2>${TASK[x.type]}</h2>`;
-    h += `<p class="muted">${x.type === 'punish' ? `Dans ta partie, tu as joué ${esc(moveNo(x.ply))}${esc(x.playedSan)}. Prends la place de ton adversaire. ` : x.type === 'note' ? `Note « ${esc(x.noteName)} ». ` : ''}Aux ${turn} de jouer.</p>`;
+    h += `<p class="muted">${x.type === 'punish' ? `Dans ta partie, tu as joué ${esc(moveNo(x.ply))}${esc(x.playedSan)}. Prends la place de ton adversaire. ` : x.type === 'note' ? `Note « ${esc(x.noteName)} ». ` : x.type === 'bank' ? 'Position inconnue, choisie pour toi. ' : ''}Aux ${turn} de jouer.</p>`;
     h += `<p class="tr-msg ${run.tone}${done ? ' done' : ''}" role="status">${esc(run.msg)}</p>`;
     if (run.unsaved) h += '<p class="tr-msg bad">Le navigateur refuse d\'enregistrer ta progression.</p>';
     // Boutons avant l'explication : sur téléphone, « Suivant » reste à l'écran.
@@ -448,10 +479,11 @@ export function initTraining(host, { getEngine, reviewNote }) {
       const shown = motifs.filter((m) => m.id.endsWith(x.type === 'punish' ? '-allowed' : '-missed'));
       const pick = (shown.length ? shown : motifs)[0];
       const played = `${moveNo(x.ply)}${x.playedSan}`;
-      if (pick) h += `<div class="why"><b>${esc(MOTIFS[pick.id].label)}</b><p>${shown.length || x.type === 'punish' || pick.id === 'mate-allowed' ? '' : `Après ${esc(played)} : `}${esc(pick.text)}</p></div>`;
+      if (x.type === 'bank') h += `<div class="why"><b>${BANK_LABEL[x.motif]}</b><p>Problème <a href="https://lichess.org/training/${esc(x.id.slice(8))}" target="_blank" rel="noopener">${esc(x.id.slice(8))}</a> de Lichess, classé ${Number(x.rating)}.</p></div>`;
+      else if (pick) h += `<div class="why"><b>${esc(MOTIFS[pick.id].label)}</b><p>${shown.length || x.type === 'punish' || pick.id === 'mate-allowed' ? '' : `Après ${esc(played)} : `}${esc(pick.text)}</p></div>`;
       else if (x.type !== 'note') h += `<div class="why"><p>${esc(played)} fait perdre ${x.loss} points de chances de gain.</p></div>`;
       if (x.pv.length > 1) h += `<p class="cmt">Suite : ${esc(playLine(x.fen, x.pv, 6).text)}</p>`;
-      if (x.type !== 'punish') h += `<p class="cmt muted">Dans la partie : ${esc(moveNo(x.ply))}${esc(x.playedSan)}.</p>`;
+      if (x.type !== 'punish' && x.type !== 'bank') h += `<p class="cmt muted">Dans la partie : ${esc(moveNo(x.ply))}${esc(x.playedSan)}.</p>`;
       if (g) h += `<p class="muted small">${esc(g.white)} - ${esc(g.black)}${frDate(g.date) ? `, ${frDate(g.date)}` : ''}</p>`;
     }
     side.innerHTML = h;

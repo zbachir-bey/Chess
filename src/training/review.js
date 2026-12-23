@@ -3,7 +3,8 @@ import { MOTIFS } from './motifs.js';
 
 export const SESSION_SIZE = 5;
 export const INTERVALS = [1, 3, 7, 21, 60]; // jours avant de revoir un exercice réussi
-const MAX_REVIEWS = 3; // révisions par séance tant qu'il reste du nouveau
+const MAX_REVIEWS = 2; // révisions par séance tant qu'il reste du nouveau
+export const BANK_SLOTS = 2; // problèmes inconnus par séance
 export const WINDOW = 30; // parties prises en compte dans le profil
 const RECURRING = 3;
 
@@ -32,9 +33,9 @@ export function schedule(progress, ok, today) {
 
 // Niveau visé (1 à 5), d'après les 20 dernières réponses : on vise 75 à 80 % de réussite.
 // answers : [{ ok, level }], de la plus ancienne à la plus récente.
-export function targetLevel(answers) {
+export function targetLevel(answers, start = 2) {
   const last = answers.slice(-20);
-  if (last.length < 5) return 2;
+  if (last.length < 5) return start;
   const mean = last.reduce((s, a) => s + (a.level || 2), 0) / last.length;
   const rate = last.filter((a) => a.ok).length / last.length;
   const step = rate > 0.9 ? 1 : rate < 0.6 ? -1 : 0;
@@ -69,7 +70,8 @@ export const latest = (games) =>
 // Compose une séance : d'abord les révisions arrivées à échéance, puis du nouveau, en commençant par
 // les ouvertures à revoir et les motifs qui coûtent le plus. Un retard de révisions est étalé : la séance
 // ne grossit jamais. exercises : exercices enregistrés, avec leur `progress`.
-export function buildSession({ exercises, games, today, level = 2, size = SESSION_SIZE }) {
+// pick(n) : fournit n problèmes inconnus de la base Lichess (moins, ou aucun, si elle n'est pas chargée).
+export function buildSession({ exercises, games, today, level = 2, size = SESSION_SIZE, pick = () => [] }) {
   const due = exercises
     .filter((x) => x.progress && !x.progress.done && x.progress.due <= today)
     .sort((a, b) => a.progress.step - b.progress.step || a.progress.due.localeCompare(b.progress.due) || a.id.localeCompare(b.id));
@@ -87,12 +89,14 @@ export function buildSession({ exercises, games, today, level = 2, size = SESSIO
         a.id.localeCompare(b.id),
     );
 
-  const out = due.slice(0, fresh.length ? MAX_REVIEWS : size);
+  const unknown = pick(size);
+  const out = due.slice(0, fresh.length || unknown.length ? MAX_REVIEWS : size);
+  const own = size - Math.min(BANK_SLOTS, unknown.length); // places pour ses propres parties
   // Deux erreurs d'une même partie dans la même séance se donnent souvent la réponse : on les sépare.
-  const used = new Set(out.map((x) => x.gameId));
+  const used = new Set(out.map((x) => x.gameId).filter(Boolean));
   const later = [];
   for (const x of fresh) {
-    if (out.length >= size) break;
+    if (out.length >= own) break;
     if (used.has(x.gameId)) {
       later.push(x);
       continue;
@@ -100,6 +104,7 @@ export function buildSession({ exercises, games, today, level = 2, size = SESSIO
     used.add(x.gameId);
     out.push(x);
   }
-  for (const x of [...due.slice(MAX_REVIEWS), ...later]) if (out.length < size && !out.includes(x)) out.push(x);
+  for (const x of unknown.slice(0, BANK_SLOTS)) if (out.length < size) out.push(x);
+  for (const x of [...due, ...later, ...unknown, ...fresh]) if (out.length < size && !out.includes(x)) out.push(x);
   return out;
 }

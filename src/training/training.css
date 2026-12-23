@@ -34,3 +34,4 @@
   .tr-board { justify-self: center; width: min(100%, calc(100dvh - 330px)); min-width: 260px; }
   .tr-side { padding: 12px 14px; }
 }
+.training .why a { color: inherit; }

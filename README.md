@@ -102,6 +102,7 @@ L'onglet « Exercices » récupère les 30 dernières parties d'un pseudo et tra
 - **Trois consignes** : « Trouve le meilleur coup » quand un ou deux coups seulement sont bons, « Punis l'erreur » (on joue le camp adverse) quand plusieurs coups se valaient, « Retrouve le coup de ta note » quand la partie a quitté une note d'ouverture.
 - **Réponses** : tout coup à moins de 5 points du meilleur est accepté. Un coup imprévu est évalué sur place.
 - **Motifs** : mat, pièce en prise, fourchette, subis ou ratés ; à défaut, « gain tactique ». Un motif est dit récurrent à partir de 3 fois dans 3 parties, sur les 30 dernières.
+- **Problèmes Lichess** : 2 exercices sur 5 viennent d'un extrait de la base Lichess (2 400 problèmes, CC0), sur les motifs qui coûtent le plus à l'utilisateur. Extrait à refaire avec `scripts/build-bank.mjs`.
 - **Rythme** : 5 exercices par jour. Une réussite revient après 1, 3, 7, 21 puis 60 jours, un échec le lendemain.
 
 Les données sont dans la base IndexedDB `chess-training` (voir `src/training/store.js`) : identifiants stables et date de modification sur chaque fiche, pour pouvoir les envoyer vers un compte plus tard.
@@ -129,7 +130,7 @@ Pour utiliser la version complète (94 Mo, plus lente à charger) : copie `stock
 - `src/book.js`, `src/book-data.js` : théorie d'ouverture (`book-data.js` est généré par `scripts/build-book.mjs`)
 - `src/history.js` : répétitions de position (une partie nulle par répétition finit à 0.0)
 - `src/notes-store.js` : enregistrement des notes (plusieurs onglets, restauration d'un fichier)
-- `src/training/` : exercices (`scan.js` tri des parties, `motifs.js` motifs d'erreur, `openings.js` lien avec les notes, `review.js` calendrier et séance, `store.js` stockage, `ui.js` écran)
+- `src/training/` : exercices (`scan.js` tri des parties, `motifs.js` motifs d'erreur, `openings.js` lien avec les notes, `review.js` calendrier et séance, `bank.js` problèmes Lichess, `store.js` stockage, `ui.js` écran)
 - `src/evalcache.js` : mémoire des évaluations (navigateur)
 - `src/import-api.js` : import par pseudo (Chess.com, Lichess)
 - `npm test` : tests automatiques, lancés aussi avant chaque publication
@@ -143,10 +144,12 @@ Pour utiliser la version complète (94 Mo, plus lente à charger) : copie `stock
 
 ## Pistes pour la suite
 
-Problèmes de la base Lichess (CC0) sur les motifs à travailler, comptes utilisateurs, comparaison avec des parties de grands joueurs (API Opening Explorer de Lichess).
+Comptes utilisateurs, comparaison avec des parties de grands joueurs (API Opening Explorer de Lichess).
 
 ## Crédits
 
 Positions d'ouverture : base lichess-org/chess-openings (CC0).
+
+Problèmes : database.lichess.org (CC0).
 
 Pièces d'échecs "cburnett" de Colin M. L. Burnett (Wikimedia Commons), licence CC BY-SA 3.0, fou modifié (sans croix).
