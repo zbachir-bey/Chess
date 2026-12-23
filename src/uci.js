@@ -34,8 +34,9 @@ export function toWhiteRecord(raw, fen) {
 
 // Lance une recherche. Avec multipv > 1, le résultat contient aussi `alt` : la deuxième meilleure
 // ligne ({ cp, best, pv, depth }, toujours du point de vue des Blancs), ou null s'il n'y a qu'un seul
-// coup légal.
-export function searchPosition(send, subscribe, fen, depth, multipv = 1) {
+// coup légal. history ({ start, moves }) rejoue les coups précédents, pour que le moteur connaisse
+// les répétitions.
+export function searchPosition(send, subscribe, fen, depth, multipv = 1, history = null) {
   return new Promise((resolve) => {
     const lines = new Map(); // numéro de ligne -> dernière info reçue
     const off = subscribe((line) => {
@@ -56,7 +57,7 @@ export function searchPosition(send, subscribe, fen, depth, multipv = 1) {
       }
     });
     send('setoption name MultiPV value ' + multipv);
-    send('position fen ' + fen);
+    send('position fen ' + (history ? `${history.start} moves ${history.moves.join(' ')}` : fen));
     send('go depth ' + depth);
   });
 }

@@ -83,12 +83,12 @@ export class Engine {
 
   // Évalue une position. Retourne { cp (du point de vue des Blancs), best (uci), pv, depth }
   // et, avec multipv = 2, `alt` : la deuxième meilleure ligne.
-  evaluate(fen, depth = 14, multipv = 1) {
+  evaluate(fen, depth = 14, multipv = 1, history = null) {
     const run = () => {
       if (this.dead) return Promise.reject(this.dead);
       const epoch = this.epoch;
       return this.ready
-        .then(() => searchPosition((c) => this.send(c), (f) => this.subscribe((l) => l !== null && f(l)), fen, depth, multipv))
+        .then(() => searchPosition((c) => this.send(c), (f) => this.subscribe((l) => l !== null && f(l)), fen, depth, multipv, history))
         .then((rec) => (epoch === this.epoch ? rec : { ...rec, stale: true }));
     };
     const p = this.queue.then(run, run);

@@ -14,10 +14,9 @@
 // blunder/gaffe.
 // Les coups absents de notes.txt ne sont pas comparés, mais le site signale ceux qu'il note
 // Brillant, Très bon coup, Occasion manquée, Erreur ou Gaffe sans que Chess.com le fasse.
-import { createRequire } from 'node:module';
 import { readFileSync } from 'node:fs';
 import { parsePgn, runAnalysis } from '../src/analysis.js';
-import { searchPosition } from '../src/uci.js';
+import { startNodeEngine } from './node-engine.mjs';
 import { summarize, CLASSES, CLASS_ORDER } from '../src/classify.js';
 
 const [pgnFile, notesFile, depthArg] = process.argv.slice(2);
@@ -52,25 +51,7 @@ for (const raw of readFileSync(notesFile, 'utf8').split('\n')) {
   expected.set(Number(m[1]), cls);
 }
 
-const require = createRequire(import.meta.url);
-const listeners = new Set();
-const sf = require('stockfish')('lite-single', (l) => {
-  for (const f of [...listeners]) f(l);
-});
-const engine = {
-  evaluate: (fen, depth, multipv = 1) =>
-    searchPosition(
-      (c) => sf.processCommand(c),
-      (f) => {
-        listeners.add(f);
-        return () => listeners.delete(f);
-      },
-      fen,
-      depth,
-      multipv,
-    ),
-};
-sf.processCommand('uci');
+const engine = startNodeEngine();
 
 const game = parsePgn(readFileSync(pgnFile, 'utf8'));
 const depth = Number(depthArg || 14);
@@ -118,4 +99,4 @@ if (extra.length) {
 const s = summarize(game);
 console.log(`\nPrécision du site : Blancs ${s.w.accuracy.toFixed(1)} %, Noirs ${s.b.accuracy.toFixed(1)} %  (compare avec celle de Chess.com)`);
 console.log('Répartition :', CLASS_ORDER.map((c) => `${label(c)} ${(s.w.counts[c] || 0)}/${(s.b.counts[c] || 0)}`).join(' · '), '(Blancs/Noirs)');
-sf.terminate();
+engine.stop();

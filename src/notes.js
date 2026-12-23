@@ -2,30 +2,11 @@ import { Chess } from 'chess.js';
 import { Board2D } from './boards/board2d.js';
 import { parseFen } from './boards/reconcile.js';
 import { pieceUrl, onThemeChange } from './themes.js';
+import { ANNOTS, KEY, deleteNote, loadNotes, newRoot, restoreNotes, saveNote, uid } from './notes-store.js';
 
-const START = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
-const KEY = 'chess-notes-v1';
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
-const ANNOTS = ['!!', '!', '!?', '?!', '?', '??'];
 const NAG = { '!': 1, '?': 2, '!!': 3, '??': 4, '!?': 5, '?!': 6 };
-
-function load() {
-  try {
-    const v = JSON.parse(localStorage.getItem(KEY) || '[]');
-    return Array.isArray(v) ? v : [];
-  } catch {
-    return [];
-  }
-}
-function persist(notes) {
-  try {
-    localStorage.setItem(KEY, JSON.stringify(notes));
-  } catch {
-    alert("Impossible d'enregistrer : le stockage du navigateur est plein ou bloqué.");
-  }
-}
 
 function miniBoard(fen, flipped) {
   const pieces = parseFen(fen);
@@ -50,14 +31,69 @@ function previewFen(note) {
 const countMoves = (n) => n.children.reduce((s, c) => s + 1 + countMoves(c), 0);
 
 export function initNotes() {
-  let notes = load();
+  const storage = {
+    getItem: (k) => {
+      try {
+        return localStorage.getItem(k);
+      } catch {
+        return null;
+      }
+    },
+    setItem: (k, v) => localStorage.setItem(k, v),
+  };
+  let notes = loadNotes(storage);
   let note = null; // note ouverte
   let path = []; // [root, ..., courant]
   let sel = null;
   let board = null;
   let train = null; // { color } pendant la révision
   const cur = () => path[path.length - 1];
-  const save = () => persist(notes);
+  const attempt = (fn) => {
+    try {
+      return fn();
+    } catch {
+      alert("Impossible d'enregistrer : le stockage du navigateur est plein ou bloqué.");
+      return null;
+    }
+  };
+  const save = () => {
+    const r = attempt(() => saveNote(storage, note));
+    if (!r) return;
+    notes = r.notes;
+    if (r.conflict) {
+      $('#neTitle').textContent = note.name;
+      alert(`Cette note a aussi été modifiée dans un autre onglet. Ta version est gardée à part : « ${note.name} ».`);
+    }
+  };
+
+  // Un autre onglet a enregistré : on reprend sa version, en restant si possible sur le même coup.
+  function syncFromStorage() {
+    notes = loadNotes(storage);
+    if (!note) {
+      if (!$('#notesHome').classList.contains('hidden')) renderHome();
+      return;
+    }
+    const fresh = notes.find((n) => n.id === note.id);
+    if (!fresh || fresh.updated === note.updated) return;
+    const trail = [fresh.root];
+    for (const step of path.slice(1)) {
+      const next = trail[trail.length - 1].children.find((k) => k.uci === step.uci);
+      if (!next) break;
+      trail.push(next);
+    }
+    note = fresh;
+    path = trail;
+    sel = null;
+    $('#neTitle').textContent = note.name;
+    refresh(false);
+  }
+  window.addEventListener('storage', (e) => {
+    if (e.key === KEY || e.key === null) syncFromStorage();
+  });
+  // Un onglet mis en veille (téléphone) peut manquer l'événement ci-dessus.
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) syncFromStorage();
+  });
 
   /* ---------- Liste des notes ---------- */
   function renderHome() {
@@ -69,7 +105,7 @@ export function initNotes() {
     g.innerHTML = notes
       .slice()
       .sort((a, b) => b.updated - a.updated)
-      .map((n) => `<button class="note-card" data-id="${n.id}">${miniBoard(previewFen(n), n.side === 'b')}<b>${esc(n.name)}</b><span>${countMoves(n.root)} coups enregistrés</span></button>`)
+      .map((n) => `<button class="note-card" data-id="${esc(n.id)}">${miniBoard(previewFen(n), n.side === 'b')}<b>${esc(n.name)}</b><span>${countMoves(n.root)} coups enregistrés</span></button>`)
       .join('');
   }
 
@@ -98,9 +134,10 @@ export function initNotes() {
       $('#noteName').focus();
       return;
     }
-    const n = { id: uid(), name, side: $('#noteSide').value, created: Date.now(), updated: Date.now(), root: { id: 'root', fen: START, comment: '', nag: '', children: [] } };
-    notes.push(n);
-    save();
+    const n = { id: uid(), name, side: $('#noteSide').value, created: Date.now(), updated: Date.now(), root: newRoot() };
+    const r = attempt(() => saveNote(storage, n));
+    if (!r) return;
+    notes = r.notes;
     $('#noteDialog').close();
     openNote(n.id);
   };
@@ -187,7 +224,6 @@ export function initNotes() {
     if (!child) {
       child = { id: uid(), san: m.san, uci, fen: chess.fen(), comment: '', nag: '', children: [] };
       c.children.push(child);
-      note.updated = Date.now();
       save();
     }
     path.push(child);
@@ -244,7 +280,7 @@ export function initNotes() {
       h += '<div class="annots">' + ANNOTS.map((a) => `<button data-nag="${a}" class="${c.nag === a ? 'on' : ''}" title="Annotation">${a}</button>`).join('') + '</div>';
     }
     if (c.children.length) {
-      h += '<p class="muted small" style="margin:12px 0 4px">Suites enregistrées ici</p><div class="annots">' + c.children.map((k, i) => `<button data-child="${k.id}">${esc(k.san)}${k.nag ? esc(k.nag) : ''}${i === 0 ? '' : ' (variante)'}</button>`).join('') + '</div>';
+      h += '<p class="muted small" style="margin:12px 0 4px">Suites enregistrées ici</p><div class="annots">' + c.children.map((k, i) => `<button data-child="${esc(k.id)}">${esc(k.san)}${k.nag ? esc(k.nag) : ''}${i === 0 ? '' : ' (variante)'}</button>`).join('') + '</div>';
     } else if (idx > 0) {
       h += '<p class="muted small" style="margin:12px 0 0">Aucune suite enregistrée : joue un coup sur l\'échiquier pour continuer la ligne.</p>';
     }
@@ -260,9 +296,8 @@ export function initNotes() {
   $('#neComment').addEventListener('input', (e) => {
     if (e.target.id !== 'neText') return;
     cur().comment = e.target.value;
-    note.updated = Date.now();
     save();
-    const b = document.querySelector(`.nm[data-id="${cur().id}"]`);
+    const b = document.querySelector(`.nm[data-id="${CSS.escape(cur().id)}"]`);
     if (b) b.classList.toggle('has', !!cur().comment.trim());
   });
   $('#neComment').addEventListener('click', (e) => {
@@ -284,7 +319,6 @@ export function initNotes() {
       if (!confirm('Supprimer ce coup et toute sa suite ?')) return;
       const parent = path[path.length - 2];
       parent.children = parent.children.filter((k) => k !== c);
-      note.updated = Date.now();
       save();
       go(path.slice(0, -1), 'back');
     }
@@ -293,7 +327,7 @@ export function initNotes() {
   /* ---------- Arbre des coups ---------- */
   function mv(node, ply, forceNum) {
     const num = ply % 2 === 0 ? `<span class="nnum">${ply / 2 + 1}.</span>` : forceNum ? `<span class="nnum">${(ply - 1) / 2 + 1}...</span>` : '';
-    return `${num}<button class="nm${node === cur() ? ' on' : ''}${node.comment && node.comment.trim() ? ' has' : ''}" data-id="${node.id}">${esc(node.san)}${node.nag ? esc(node.nag) : ''}</button> `;
+    return `${num}<button class="nm${node === cur() ? ' on' : ''}${node.comment && node.comment.trim() ? ' has' : ''}" data-id="${esc(node.id)}">${esc(node.san)}${node.nag ? esc(node.nag) : ''}</button> `;
   }
   function seq(parent, ply, forceNum) {
     if (!parent.children.length) return '';
@@ -414,8 +448,9 @@ export function initNotes() {
   };
   $('#neDelete').onclick = () => {
     if (confirm(`Supprimer la note « ${note.name} » ? Cette action est définitive.`)) {
-      notes = notes.filter((n) => n !== note);
-      save();
+      const left = attempt(() => deleteNote(storage, note.id));
+      if (!left) return;
+      notes = left;
       showHome();
     }
   };
@@ -457,23 +492,19 @@ export function initNotes() {
     const f = e.target.files[0];
     e.target.value = '';
     if (!f) return;
+    let r;
     try {
-      const data = JSON.parse(await f.text());
-      const list = Array.isArray(data) ? data : data.notes;
-      if (!Array.isArray(list) || list.some((n) => !n || !n.id || !n.root || !n.root.fen)) throw new Error('format');
-      let added = 0;
-      for (const n of list) {
-        const i = notes.findIndex((x) => x.id === n.id);
-        if (i >= 0) notes[i] = n;
-        else notes.push(n);
-        added++;
-      }
-      save();
-      renderHome();
-      alert(`${added} note(s) restaurée(s).`);
-    } catch {
-      alert("Ce fichier n'est pas une sauvegarde de notes valide.");
+      r = restoreNotes(storage, JSON.parse(await f.text()));
+    } catch (err) {
+      return alert(
+        err && err.name === 'QuotaExceededError'
+          ? "Impossible d'enregistrer : le stockage du navigateur est plein."
+          : "Ce fichier n'est pas une sauvegarde de notes valide. Rien n'a été modifié.",
+      );
     }
+    notes = r.notes;
+    renderHome();
+    alert(`${r.count} note(s) restaurée(s).`);
   };
 
   onThemeChange(() => {

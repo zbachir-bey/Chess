@@ -2,7 +2,7 @@ import './style.css';
 import { Chess } from 'chess.js';
 import { startEngine } from './engine.js';
 import { parsePgn, runAnalysis, splitPgn, pgnMeta } from './analysis.js';
-import { CLASSES, CLASS_ORDER, summarize, fmtEval, winPct } from './classify.js';
+import { CLASSES, CLASS_ORDER, summarize, fmtEval, winPct, uciOf } from './classify.js';
 import { Board2D } from './boards/board2d.js';
 import { applyTheme, getThemeId, THEMES } from './themes.js';
 import { initNotes } from './notes.js';
@@ -181,9 +181,15 @@ function onSquareClick(sq) {
 }
 
 /* ---------- Variantes : continuer la partie depuis n'importe quelle position ---------- */
+// Coups joués avant une variante : l'analyse s'en sert pour reconnaître les répétitions.
+function lineBefore(L, ply) {
+  const b = L.before || { fens: [], ucis: [] };
+  return { fens: [...b.fens, ...L.fens.slice(0, ply)], ucis: [...b.ucis, ...L.moves.slice(0, ply).map(uciOf)] };
+}
+
 function newVariation(fen, branchPly) {
-  const V = { isVariation: true, headers: state.main.headers, moves: [], fens: [fen], evals: [], results: [], branchPly, run: 0, lastBy: 'user' };
   const L = state.line;
+  const V = { isVariation: true, headers: { ...state.main.headers, Result: '*' }, moves: [], fens: [fen], evals: [], results: [], before: lineBefore(L, state.ply), branchPly, run: 0, lastBy: 'user' };
   if (L && L.fens[state.ply] === fen && L.evals[state.ply]) V.evals[0] = L.evals[state.ply];
   return V;
 }
@@ -262,11 +268,12 @@ function openLine(startFen, ucis, branchPly) {
   const L = state.line;
   const V = {
     isVariation: true,
-    headers: state.main.headers,
+    headers: { ...state.main.headers, Result: '*' },
     moves: pl.moves,
     fens: [startFen, ...pl.moves.map((m) => m.after)],
     evals: [],
     results: [],
+    before: lineBefore(L, branchPly),
     branchPly: L.isVariation ? L.branchPly : branchPly,
     run: 0,
     lastBy: 'script',

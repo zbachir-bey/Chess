@@ -139,6 +139,7 @@ function whyParagraphs(f, line, ply) {
     out.push(`Le meilleur coup était ${bm.san}${d ? ` : il ${d}` : ''}.`);
   }
   if (f.swing <= -1) out.push(`Résultat : ${f.moverName} perdent environ ${-f.swing} point${f.swing <= -2 ? 's' : ''} de matériel dans la suite principale.`);
+  else if (f.mateMissed != null) out.push('Un mat rapide était disponible.');
   else if (out.length) out.push("Pas de perte de matériel nette : l'erreur est surtout positionnelle (l'adversaire prend l'initiative ou une meilleure position).");
   return out;
 }
@@ -171,7 +172,8 @@ export function moveFacts(line, ply) {
     refut,
     swing,
     hang,
-    mateMissed: sign * evalBefore >= 9000 && sign * evalAfter < 9000 ? mateIn(evalBefore) : null,
+    // evalBefore se lit après le meilleur coup, d'où le + 1.
+    mateMissed: sign * evalBefore >= 9000 && (sign * evalAfter < 9000 || r.cls === 'miss') ? mateIn(evalBefore) + 1 : null,
     mateAllowed: sign * evalAfter <= -9000 ? mateIn(evalAfter) : null,
   };
 }
@@ -180,7 +182,7 @@ export function moveFacts(line, ply) {
 export function autoComment(line, ply) {
   const f = moveFacts(line, ply);
   if (!f) return null;
-  const { r, m } = f;
+  const { r, m, mover } = f;
   const out = [];
   const pct = r.loss.toFixed(1).replace('.', ',');
   if (r.cls === 'book') {
@@ -197,11 +199,14 @@ export function autoComment(line, ply) {
     out.push(`Ce coup cède environ ${lost} points de matériel, mais Stockfish confirme que la position reste excellente.`);
   } else {
     if (r.cls === 'miss') out.push(`Occasion manquée : une meilleure suite existait (${r.bestSan}).`);
-    out.push(
-      `Ce coup fait passer l'évaluation de « ${evalWords(f.evalBefore)} » à « ${evalWords(f.evalAfter)} » : ${f.moverName} perdent ${pct} % de chances de gain.`,
-    );
+    const stillMating = r.cls === 'miss' && (mover === 'w' ? 1 : -1) * f.evalAfter >= 9000;
+    if (!stillMating) {
+      out.push(
+        `Ce coup fait passer l'évaluation de « ${evalWords(f.evalBefore)} » à « ${evalWords(f.evalAfter)} » : ${f.moverName} perdent ${pct} % de chances de gain.`,
+      );
+    }
     if (f.mateAllowed != null) out.push(`Il permet à l'adversaire de forcer un mat en ${f.mateAllowed}.`);
-    else if (f.mateMissed != null) out.push(`Il laisse passer un mat en ${f.mateMissed} pour ${f.moverName}.`);
+    else if (f.mateMissed != null) out.push(`Il laisse passer un mat en ${f.mateMissed} pour les ${f.moverName}.`);
     if (f.hang) {
       out.push(
         `La pièce jouée (${f.hang.piece} en ${f.hang.square}) est attaquée ${f.hang.undefended ? 'et non protégée' : 'par une pièce de moindre valeur'}.`,

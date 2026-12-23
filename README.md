@@ -57,14 +57,14 @@ Les dix notes de Game Review de Chess.com, avec ses seuils publiés (« Classifi
 | Note | Règle |
 | --- | --- |
 | Théorie | la position obtenue figure dans la base d'ouvertures |
-| Brillant | coup (presque) le meilleur qui sacrifie au moins une pièce, sans mauvaise position après le coup, et sans être déjà gagnant sans lui |
-| Très bon coup | le seul bon coup : le deuxième meilleur choix perd nettement plus de chances de gain |
+| Brillant | coup (presque) le meilleur qui sacrifie au moins une pièce, sans mauvaise position après le coup, et sans être déjà gagnant sans lui. Si la meilleure autre suite perd aussi du matériel, la perte était forcée : ce n'est pas un sacrifice |
+| Très bon coup | le seul bon coup : le deuxième meilleur choix perd nettement plus de chances de gain (jamais pour une simple reprise) |
 | Meilleur coup | identique au choix de Stockfish |
 | Excellent | perte de 2 % ou moins |
 | Bon coup | 5 % ou moins |
 | Imprécision | 10 % ou moins |
 | Erreur | 20 % ou moins |
-| Occasion manquée | l'avantage décisif disponible (ou un mat) n'a pas été saisi, sans que la position soit perdue ensuite |
+| Occasion manquée | l'avantage décisif disponible (ou un mat) n'a pas été saisi, sans que la position soit perdue ensuite. Laisser passer un mat en 2 coups ou moins compte toujours, même en restant gagnant |
 | Gaffe | plus de 20 % |
 
 **Ce qui est exactement celui de Chess.com** : les seuils Excellent, Bon coup, Imprécision, Erreur et Gaffe, et le principe des points attendus qui dépendent du classement du joueur (lu dans `WhiteElo` et `BlackElo` du PGN).
@@ -97,8 +97,12 @@ Pour utiliser la version complète (94 Mo, plus lente à charger) : copie `stock
 - `src/analysis.js` : analyse d'une partie position par position
 - `src/classify.js` : notes, précision, résumé (réglages dans `RULES`)
 - `src/book.js`, `src/book-data.js` : théorie d'ouverture (`book-data.js` est généré par `scripts/build-book.mjs`)
+- `src/history.js` : répétitions de position (une partie nulle par répétition finit à 0.0)
+- `src/notes-store.js` : enregistrement des notes (plusieurs onglets, restauration d'un fichier)
 - `src/evalcache.js` : mémoire des évaluations (navigateur)
 - `src/import-api.js` : import par pseudo (Chess.com, Lichess)
+- `npm test` : tests automatiques, lancés aussi avant chaque publication
+- `tests/parties/` : parties notées par Chess.com, pour `npm run calibrate`
 - `npm run calibrate` : comparaison des notes avec celles de Chess.com
 - `src/boards/board2d.js`, `src/boards/board3d.js` : les deux échiquiers (même interface)
 - `src/facts.js` : commentaires automatiques (sans IA)

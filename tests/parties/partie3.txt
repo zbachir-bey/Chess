@@ -1,0 +1,16 @@
+# Notes visibles dans le Bilan de Chess.com (relevées sur captures). Les étoiles bleues, dont le sens
+# n'est pas établi, et les coups sans pastille ne sont pas repris.
+4 book
+5 inaccuracy
+14 inaccuracy
+16 inaccuracy
+17 inaccuracy
+18 mistake
+19 great
+20 mistake
+21 best
+28 mistake
+34 mistake
+43 miss
+48 inaccuracy
+49 best

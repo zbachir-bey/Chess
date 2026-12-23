@@ -40,7 +40,12 @@ function openDb() {
   return dbPromise;
 }
 
-export const cacheKey = (fen, depth, multipv) => `${ENGINE_TAG}|${multipv}|${depth}|${epdKey(fen)}`;
+// L'évaluation dépend aussi des répétitions (replay) et, vers la fin, de la règle des 50 coups.
+export const cacheKey = (fen, depth, multipv, replay = null) => {
+  const halfmoves = Number(fen.split(' ')[4]) || 0;
+  const context = replay ? `|${epdKey(replay.start)} ${replay.moves.join(' ')}` : halfmoves >= 60 ? `|${halfmoves}` : '';
+  return `${ENGINE_TAG}|${multipv}|${depth}|${epdKey(fen)}${context}`;
+};
 
 export async function cacheGet(key) {
   if (mem.has(key)) return mem.get(key);

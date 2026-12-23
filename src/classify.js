@@ -47,7 +47,6 @@ export const RULES = {
   sacrificeMaterial: 3, // matériel cédé pour parler de sacrifice de pièce (Chess.com : « good piece sacrifice »)
   brilliantMinAfter: 45, // « pas en mauvaise position après le coup »
   brilliantMaxAlt: 90, // « pas déjà gagnant sans le sacrifice » : la meilleure autre idée reste sous ce seuil
-  brilliantMaxBefore: 95, // idem, quand la deuxième ligne n'est pas connue
   greatGapLow: 10, // « seul bon coup » : écart avec le 2e meilleur coup, Elo <= 800 (plus généreux)
   greatGapHigh: 15, // idem, Elo >= 2000
   missWin: 70, // seuil de « position gagnante » pour une occasion manquée
@@ -55,6 +54,7 @@ export const RULES = {
   missPrevLoss: 10, // l'adversaire vient de commettre une erreur d'au moins ce poids
   missNotLost: 30, // en dessous, après le coup, on parle de gaffe et non d'occasion manquée
   missedMateBelow: 97,
+  shortMate: 2, // mat en 2 coups ou moins : le laisser passer est toujours une occasion manquée
 };
 
 export const greatGap = (elo) => {
@@ -84,6 +84,7 @@ function material(chess, color) {
   return s;
 }
 
+export const uciOf = (m) => m.from + m.to + (m.promotion || '');
 const toMove = (u) => ({ from: u.slice(0, 2), to: u.slice(2, 4), promotion: u.length > 4 ? u[4] : undefined });
 
 export function sanOf(fen, uci) {
@@ -120,17 +121,39 @@ export function sacrificeDelta(move, pvAfter) {
   return material(c, move.color) - base;
 }
 
+// La ligne `ucis`, jouée depuis `fen`, coûte-t-elle une pièce à `color` ? On regarde le bilan à chaque
+// position calme (hors échange en cours) : un échec intermédiaire ne cache pas la perte.
+export function losesMaterial(fen, ucis, color) {
+  const c = new Chess(fen);
+  const base = material(c, color);
+  const pv = ucis || [];
+  let exchangeGoesOn = false;
+  // Quatre demi-coups suffisent (un échec intermédiaire puis la prise), plus la fin de l'échange.
+  for (let k = 0; k < pv.length && (k < 4 || exchangeGoesOn); k++) {
+    try {
+      c.move(toMove(pv[k]));
+    } catch {
+      break;
+    }
+    exchangeGoesOn = !!pv[k + 1] && isCaptureUci(c, pv[k + 1]);
+    if (!exchangeGoesOn && material(c, color) - base <= -RULES.sacrificeMaterial) return true;
+  }
+  return false;
+}
+
 // move : coup chess.js (verbose), e0 : évaluation avant le coup (valeur après le meilleur coup),
 // e1 : évaluation après le coup joué.
 // opts : { elo, book: {name, eco}|null, prevLoss (perte de l'adversaire au coup précédent, en %),
-//          alt: { best, second } (% du joueur pour le meilleur coup et le deuxième) }
+//          other: { win, losesMaterial } (meilleure suite sans le coup joué : % du joueur, et perte de
+//          matériel ou non), recapture (reprise sur la case où l'adversaire vient de prendre : jamais
+//          « Très bon coup »), gap (écart en % avec le 2e meilleur coup, si le coup joué est le premier) }
 export function classifyMove(move, e0, e1, opts = {}) {
   const elo = opts.elo;
   const sgn = move.color === 'w' ? 1 : -1;
   const side = (w) => (sgn === 1 ? w : 100 - w);
   const mb = side(winPct(e0.cp, elo));
   const ma = side(winPct(e1.cp, elo));
-  const played = move.from + move.to + (move.promotion || '');
+  const played = uciOf(move);
   const isBest = move.san.endsWith('#') || played === e0.best;
   const loss = isBest ? 0 : Math.max(0, mb - ma);
   // La précision se calcule sur la courbe par défaut, indépendante de l'Elo (calée sur Chess.com).
@@ -138,19 +161,22 @@ export function classifyMove(move, e0, e1, opts = {}) {
 
   const near = loss <= RULES.excellent;
   const sacrifice = near && !opts.book && e1.pv && e1.pv.length ? sacrificeDelta(move, e1.pv) : 0;
+  // e0 se lit après le meilleur coup : il reste donc un coup de moins avant le mat.
+  const mateLeft = (cp) => (sgn * cp >= 9000 ? Math.round((10000 - Math.abs(cp)) / 10) : Infinity);
+  const shortMateMissed = !isBest && mateLeft(e0.cp) + 1 <= RULES.shortMate && mateLeft(e1.cp) > mateLeft(e0.cp);
   const isSacrifice = sacrifice <= -RULES.sacrificeMaterial && ma >= RULES.brilliantMinAfter;
-  const gap = opts.alt ? opts.alt.best - opts.alt.second : null;
+  const gap = opts.gap ?? null;
+  const other = opts.other || null;
 
   let cls;
   if (opts.book) {
     cls = 'book';
-  } else if (
-    near &&
-    isSacrifice &&
-    (opts.alt ? opts.alt.second < RULES.brilliantMaxAlt : mb < RULES.brilliantMaxBefore)
-  ) {
+  } else if (shortMateMissed && ma >= RULES.missNotLost) {
+    cls = 'miss';
+  } else if (isSacrifice && other && other.win < RULES.brilliantMaxAlt && !other.losesMaterial) {
+    // Sans autre suite connue (`other`), le sacrifice peut être une perte forcée : pas de Brillant.
     cls = 'brilliant';
-  } else if ((isBest || loss <= 0.5) && !move.san.endsWith('#') && gap != null && gap >= greatGap(elo)) {
+  } else if ((isBest || loss <= 0.5) && !move.san.endsWith('#') && gap != null && gap >= greatGap(elo) && !opts.recapture) {
     cls = 'great';
   } else if (isBest) {
     cls = 'best';
@@ -179,7 +205,7 @@ export function classifyMove(move, e0, e1, opts = {}) {
     bestUci: e0.best,
     bestSan: e0.best ? sanOf(move.before, e0.best) : null,
     // L'analyse a-t-elle besoin de la 2e meilleure ligne pour trancher (Très bon coup / Brillant) ?
-    wantsAlt: !opts.book && !opts.alt && (isBest || loss <= 0.5) && mb >= 12,
+    wantsAlt: !opts.book && !other && (isSacrifice || ((isBest || loss <= 0.5) && mb >= 12)),
   };
 }
 
